@@ -1,6 +1,8 @@
 /target
 /dist
 /tests-artifacts
+__pycache__/
+*.pyc
 *.zip
 *.7z
 *.rar
