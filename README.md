@@ -13,6 +13,11 @@
 - **智能解压与安全防护**：防套娃 + 通用目录名提示 + 分卷去重 + Zip Slip 路径穿越拦截 + 高危扩展名/双扩展名/`U+202E` 伪装名二次确认。
 - **系统集成**：Windows Credential Manager 持久化密码本 + 管理弹窗、经典 HKCU 右键菜单、Win11 一级右键菜单 COM DLL（`zipp_shell_ext.dll` + Sparse Package）、`WM_DROPFILES` 拖入打开/压缩、OLE 延迟解压 `CF_HDROP` 拖出到桌面/资源管理器、回收站安全删除。
 
+## 下载与安装
+前往 [Releases](https://github.com/lj2514321/7ip/releases) 获取 Windows x64 发布包：
+- **安装版**：`7ip-<tag>-windows-x64-setup.exe`（默认当前用户免管理员安装，可选桌面快捷方式、经典 HKCU 右键菜单与 `OpenWithProgids` 非侵入关联，卸载自动清理）
+- **便携版**：`7ip-<tag>-windows-x64.zip`（解压即用，内置 `lib/7z.dll`）
+
 ## 目录结构
 - `crates/zipp-core/`：核心模型、智能解压、安全校验、ZIP 编码预扫描、预设与过滤、密码状态机
 - `crates/zipp-7z/`：最小化 `#[repr(C)]` `7z.dll` COM 绑定（读写双向 + 分卷流）

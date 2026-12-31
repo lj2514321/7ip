@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build-windows-release:
-    name: Build Windows x64 Portable Release
+    name: Build Windows x64 Release (Portable + Installer)
     runs-on: windows-latest
     defaults:
       run:
@@ -61,10 +61,14 @@ jobs:
               throw "Could not determine version from Cargo.toml"
             }
           }
+          $version = $tag.TrimStart("v")
           $archive = "7ip-$tag-windows-x64.zip"
-          Write-Host "Release tag: $tag | Archive: $archive"
+          $installer = "7ip-$tag-windows-x64-setup.exe"
+          Write-Host "Release tag: $tag | Version: $version | Archive: $archive | Installer: $installer"
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "archive=$archive" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "installer=$installer" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Generate real test samples & run workspace tests
         run: |
@@ -101,6 +105,60 @@ jobs:
           "$hash  ${{ steps.meta.outputs.archive }}" | Set-Content -Path "$zipPath.sha256" -Encoding ascii
           Write-Host "Packaged: $zipPath ($((Get-Item $zipPath).Length) bytes)"
           Write-Host "SHA256:   $hash"
+
+      - name: Setup Inno Setup 6 and build installer
+        run: |
+          $isccCandidates = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) {
+            $cmd = Get-Command iscc.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
+          }
+          if (-not $iscc) { throw "Inno Setup 6 (ISCC.exe) not found after installation" }
+
+          $outDir = Join-Path $PWD "release-out"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $baseName = [System.IO.Path]::GetFileNameWithoutExtension("${{ steps.meta.outputs.installer }}")
+          & $iscc "/DMyAppVersion=${{ steps.meta.outputs.version }}" "/DMyOutputBaseFilename=$baseName" "/O$outDir" "packaging\installer\7ip.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+          $setupPath = Join-Path $outDir "${{ steps.meta.outputs.installer }}"
+          if (-not (Test-Path $setupPath)) { throw "Installer not produced at $setupPath" }
+          $hash = (Get-FileHash -Path $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ${{ steps.meta.outputs.installer }}" | Set-Content -Path "$setupPath.sha256" -Encoding ascii
+          Write-Host "Installer: $setupPath ($((Get-Item $setupPath).Length) bytes)"
+          Write-Host "SHA256:    $hash"
+
+      - name: Smoke test installer (silent install, CLI, silent uninstall)
+        run: |
+          $setupPath = Join-Path $PWD "release-out\${{ steps.meta.outputs.installer }}"
+          $testDir = Join-Path $env:RUNNER_TEMP "7ip-installer-smoke"
+          if (Test-Path $testDir) { Remove-Item $testDir -Recurse -Force }
+
+          $installProc = Start-Process -FilePath $setupPath -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$testDir`"", "/TASKS=`"`"" -Wait -PassThru
+          if ($installProc.ExitCode -ne 0) { throw "Silent install failed with exit $($installProc.ExitCode)" }
+
+          foreach ($f in @("7ip-app.exe", "7ip-cli.exe", "zipp_shell_ext.dll", "lib\7z.dll", "unins000.exe")) {
+            $full = Join-Path $testDir $f
+            if (-not (Test-Path $full)) { throw "Missing installed file: $full" }
+          }
+
+          $out = & (Join-Path $testDir "7ip-cli.exe") formats
+          if ($LASTEXITCODE -ne 0) { throw "Installed 7ip-cli.exe formats failed with exit $LASTEXITCODE" }
+          $out | Select-Object -First 3
+
+          $uninsProc = Start-Process -FilePath (Join-Path $testDir "unins000.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          if ($uninsProc.ExitCode -ne 0) { throw "Silent uninstall failed with exit $($uninsProc.ExitCode)" }
+          Start-Sleep -Seconds 2
+          if (Test-Path (Join-Path $testDir "7ip-app.exe")) { throw "7ip-app.exe still exists after uninstall" }
+          Write-Host "Installer smoke test passed: install -> CLI -> uninstall"
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
