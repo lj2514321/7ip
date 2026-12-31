@@ -226,16 +226,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                 bail!("usage: 7ip-cli create <output> <inputs...> [--level N] [--password pw] [--encrypt-headers] [--zip-enc aes256|zipcrypto] [--volume-bytes N] [--exclude-junk] [--exclude-dev] [--exclude pat]");
             }
             let output_path = PathBuf::from(&args[1]);
-            let format = match output_path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|s| s.to_ascii_lowercase())
-                .as_deref()
-            {
-                Some("7z") => CompressFormat::SevenZip,
-                Some("tar") => CompressFormat::Tar,
-                _ => CompressFormat::Zip,
-            };
+            let format = CompressFormat::from_output_path(&output_path);
             let mut sources = Vec::new();
             let mut i = 2usize;
             while i < args.len() {

@@ -505,9 +505,9 @@ export component CompressDialog inherits Rectangle {
                 LineEdit {
                     horizontal-stretch: 1;
                     height: 32px;
-                    enabled: root.format-index != 2;
+                    enabled: root.format-index == 0 || root.format-index == 1;
                     text <=> root.password-value;
-                    placeholder-text: root.format-index == 2 ? "TAR 格式不支持加密" : "留空则不加密…";
+                    placeholder-text: (root.format-index == 0 || root.format-index == 1) ? "留空则不加密…" : "当前格式不支持加密";
                     input-type: show-password ? InputType.text : InputType.password;
                 }
                 ZippCheckBox { text: "显示"; checked <=> root.show-password; }
@@ -550,9 +550,9 @@ export component CompressDialog inherits Rectangle {
                         spacing: 8px;
                         Text { text: "格式:"; width: 58px; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
                         ComboBox {
-                            width: 110px;
+                            width: 120px;
                             height: 30px;
-                            model: ["ZIP", "7z", "TAR"];
+                            model: ["ZIP", "7z", "TAR", "TAR.GZ", "TAR.XZ", "TAR.BZ2", "WIM"];
                             current-index <=> root.format-index;
                             selected(_v) => { root.format-changed(root.format-index); }
                         }

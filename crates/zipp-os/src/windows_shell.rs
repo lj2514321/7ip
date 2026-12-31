@@ -14,10 +14,6 @@ use windows_sys::Win32::UI::Shell::{
 
 use crate::{OsError, ShellIntegration};
 
-const ARCHIVE_EXTS: &[&str] = &[
-    ".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".xz", ".bz2", ".zst", ".iso", ".wim",
-];
-
 pub struct WindowsShellIntegration;
 
 impl ShellIntegration for WindowsShellIntegration {
@@ -81,8 +77,9 @@ impl ShellIntegration for WindowsShellIntegration {
             )?;
         }
 
-        // Open & Smart Extract entries for common archive extensions.
-        for ext in ARCHIVE_EXTS {
+        // Open & Smart Extract entries for curated archive & disk-image extensions.
+        for raw_ext in zipp_core::SUPPORTED_ARCHIVE_EXTS {
+            let ext = format!(".{raw_ext}");
             let open_key = format!(r"Software\Classes\SystemFileAssociations\{ext}\shell\7ip.open");
             write_reg_default_sz(&open_key, "用 7ip 打开")?;
             write_reg_named_sz(&open_key, "Icon", &format!("\"{exe}\",0"))?;
@@ -108,7 +105,8 @@ impl ShellIntegration for WindowsShellIntegration {
     fn unregister_context_menu(&self) -> Result<(), OsError> {
         delete_reg_tree(r"Software\Classes\*\shell\7ip.compress")?;
         delete_reg_tree(r"Software\Classes\Directory\shell\7ip.compress")?;
-        for ext in ARCHIVE_EXTS {
+        for raw_ext in zipp_core::SUPPORTED_ARCHIVE_EXTS {
+            let ext = format!(".{raw_ext}");
             delete_reg_tree(&format!(
                 r"Software\Classes\SystemFileAssociations\{ext}\shell\7ip.open"
             ))?;
@@ -130,7 +128,8 @@ impl ShellIntegration for WindowsShellIntegration {
             r"Software\Classes\7ip.archive\shell\open\command",
             &format!("\"{exe}\" \"%1\""),
         )?;
-        for ext in ARCHIVE_EXTS {
+        for raw_ext in zipp_core::SUPPORTED_ARCHIVE_EXTS {
+            let ext = format!(".{raw_ext}");
             // Register non-invasively under OpenWithProgids so the user stays in control of defaults.
             write_reg_named_sz(
                 &format!(r"Software\Classes\{ext}\OpenWithProgids"),
@@ -143,7 +142,8 @@ impl ShellIntegration for WindowsShellIntegration {
 
     fn unregister_file_associations(&self) -> Result<(), OsError> {
         delete_reg_tree(r"Software\Classes\7ip.archive")?;
-        for ext in ARCHIVE_EXTS {
+        for raw_ext in zipp_core::SUPPORTED_ARCHIVE_EXTS {
+            let ext = format!(".{raw_ext}");
             delete_reg_value(&format!(r"Software\Classes\{ext}\OpenWithProgids"), "7ip.archive")?;
         }
         Ok(())

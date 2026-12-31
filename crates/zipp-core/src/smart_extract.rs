@@ -38,6 +38,7 @@ pub fn archive_stem(archive_path: &Path) -> String {
         ".tar.zst",
         ".7z.001",
         ".zip.001",
+        ".rar.001",
     ] {
         if lower.ends_with(suffix) && file_name.len() > suffix.len() {
             return file_name[..file_name.len() - suffix.len()].to_string();

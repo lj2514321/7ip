@@ -306,17 +306,20 @@ unsafe extern "system" fn upd_get_password2(
 }
 
 impl SevenZipEngine {
-    /// Create a new archive (`zip`, `7z`, or `tar`) using `IOutArchive::UpdateItems`.
+    /// Create a new archive (`zip`, `7z`, `tar`, `tar.gz`, `tar.xz`, `tar.bz2`, or `wim`)
+    /// using `IOutArchive::UpdateItems`.
     ///
     /// # Contracts
     /// - ZIP output always sets `cu=true` (UTF-8 filenames); 7z sets `he` only when a non-empty password is supplied.
+    /// - Compound formats (`tar.gz`, `tar.xz`, `tar.bz2`) run a two-stage `tar` -> outer stream pipeline and
+    ///   automatically delete the temporary `.tar` staging file on success, error, or cancellation.
     /// - Returning `false` from `on_progress` aborts with `E_ABORT`, removes any created output files/volumes,
     ///   and returns `EngineError::Cancelled`.
     /// - Returns `EngineError::CompressFailed` if no input items remain after applying `options.filters`.
     pub fn compress(
         &self,
         options: &CompressOptions,
-        on_progress: Option<ProgressCallback<'_>>,
+        mut on_progress: Option<ProgressCallback<'_>>,
     ) -> EngineResult<CompressReport> {
         let plan = collect_compress_items(&options.sources, &options.filters);
         if plan.items.is_empty() {
@@ -331,32 +334,190 @@ impl SevenZipEngine {
             }
         }
 
-        let target_name = options.format.format_name();
-        let format = self
+        // Two-stage compound archive creation: tar -> gzip / xz / bzip2.
+        if let Some(outer_handler) = options.format.outer_stream_handler() {
+            let stage_dir = options
+                .output_path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| std::path::Path::new("."));
+            let tar_inner_name = format!(
+                "{}.tar",
+                zipp_core::smart_extract::archive_stem(&options.output_path)
+            );
+            let stage_tar = stage_dir.join(format!(
+                ".7ip-stage-{}-{}.tar",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0)
+            ));
+
+            // Stage 1: pack into uncompressed TAR.
+            let stage1 = {
+                let has_prog = on_progress.is_some();
+                let mut prog_fwd = |ev: ProgressEvent| -> bool {
+                    on_progress.as_deref_mut().map_or(true, |cb| cb(ev))
+                };
+                let prog_opt: Option<ProgressCallback<'_>> = if has_prog {
+                    Some(&mut prog_fwd)
+                } else {
+                    None
+                };
+                self.run_single_update(
+                    "tar",
+                    &stage_tar,
+                    &plan.items,
+                    None,
+                    None,
+                    CompressFormat::Tar,
+                    0,
+                    false,
+                    options.zip_encryption,
+                    prog_opt,
+                )
+            };
+            if let Err(err) = stage1 {
+                let _ = fs::remove_file(&stage_tar);
+                return Err(err);
+            }
+
+            let tar_meta = match fs::metadata(&stage_tar) {
+                Ok(m) => m,
+                Err(e) => {
+                    let _ = fs::remove_file(&stage_tar);
+                    return Err(EngineError::Io(e));
+                }
+            };
+            let tar_item = SourceItem {
+                disk_path: stage_tar.clone(),
+                archive_path: tar_inner_name,
+                is_dir: false,
+                size: tar_meta.len(),
+                mtime: tar_meta.modified().ok().and_then(|st| {
+                    st.duration_since(std::time::UNIX_EPOCH)
+                        .ok()
+                        .map(|d| zipp_core::FileTime {
+                            unix_seconds: d.as_secs() as i64,
+                        })
+                }),
+                attrib: 0x20,
+            };
+
+            // Stage 2: compress the staged TAR with gzip / xz / bzip2.
+            let stage2 = self.run_single_update(
+                outer_handler,
+                &options.output_path,
+                &[tar_item],
+                None,
+                options.volume_bytes,
+                options.format,
+                options.level,
+                false,
+                options.zip_encryption,
+                on_progress,
+            );
+            let _ = fs::remove_file(&stage_tar);
+            let output_files = stage2?;
+
+            let output_bytes: u64 = output_files
+                .iter()
+                .filter_map(|p| fs::metadata(p).ok().map(|m| m.len()))
+                .sum();
+
+            return Ok(CompressReport {
+                output_files,
+                files_added: plan.included_files,
+                dirs_added: plan.included_dirs,
+                excluded_count: plan.excluded_count,
+                input_bytes: plan.total_bytes,
+                output_bytes,
+            });
+        }
+
+        let password = if options.format.supports_encryption() {
+            options.password.as_deref()
+        } else {
+            None
+        };
+        let output_files = self.run_single_update(
+            options.format.format_name(),
+            &options.output_path,
+            &plan.items,
+            password,
+            options.volume_bytes,
+            options.format,
+            options.level,
+            options.encrypt_headers,
+            options.zip_encryption,
+            on_progress,
+        )?;
+
+        let output_bytes: u64 = output_files
+            .iter()
+            .filter_map(|p| fs::metadata(p).ok().map(|m| m.len()))
+            .sum();
+
+        Ok(CompressReport {
+            output_files,
+            files_added: plan.included_files,
+            dirs_added: plan.included_dirs,
+            excluded_count: plan.excluded_count,
+            input_bytes: plan.total_bytes,
+            output_bytes,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_single_update(
+        &self,
+        handler_name: &str,
+        output_path: &std::path::Path,
+        items: &[SourceItem],
+        password: Option<&str>,
+        volume_bytes: Option<u64>,
+        format: CompressFormat,
+        level: u32,
+        encrypt_headers: bool,
+        zip_encryption: zipp_core::ZipEncryption,
+        on_progress: Option<ProgressCallback<'_>>,
+    ) -> EngineResult<Vec<std::path::PathBuf>> {
+        let loaded_fmt = self
             .lib()
             .formats
             .iter()
-            .find(|f| f.info.can_update && f.info.name.eq_ignore_ascii_case(target_name))
+            .find(|f| f.info.can_update && f.info.name.eq_ignore_ascii_case(handler_name))
             .ok_or_else(|| EngineError::UnsupportedFormat {
-                path: options.output_path.clone(),
+                path: output_path.to_path_buf(),
             })?;
 
-        let raw_out = self.lib().create_object(&format.clsid, &IID_IOUT_ARCHIVE)?;
+        let raw_out = self
+            .lib()
+            .create_object(&loaded_fmt.clsid, &IID_IOUT_ARCHIVE)?;
         let out_archive = unsafe { OutArchivePtr::from_raw(raw_out.cast()) };
 
-        apply_out_properties(&out_archive, options)?;
+        apply_out_properties(
+            &out_archive,
+            format,
+            level,
+            password,
+            encrypt_headers,
+            zip_encryption,
+        )?;
 
-        let cb = UpdateCallback::new(&plan.items, options.password.as_deref(), on_progress);
+        let cb = UpdateCallback::new(items, password, on_progress);
 
         let mut output_files = Vec::new();
-        let hr = if let Some(vol_size) = options.volume_bytes.filter(|v| *v > 0) {
+        let hr = if let Some(vol_size) = volume_bytes.filter(|v| *v > 0) {
             let created = Rc::new(RefCell::new(Vec::new()));
-            let stream = MultiVolOutStream::new(options.output_path.clone(), vol_size, Rc::clone(&created));
+            let stream =
+                MultiVolOutStream::new(output_path.to_path_buf(), vol_size, Rc::clone(&created));
             let hr = unsafe {
                 (out_archive.vtbl().update_items)(
                     out_archive.as_ptr(),
                     stream.cast(),
-                    plan.items.len() as u32,
+                    items.len() as u32,
                     cb.cast(),
                 )
             };
@@ -371,20 +532,20 @@ impl SevenZipEngine {
                 .write(true)
                 .create(true)
                 .truncate(true)
-                .open(&options.output_path)?;
-            let stream = RandomOutFileStream::new(file, options.output_path.clone());
+                .open(output_path)?;
+            let stream = RandomOutFileStream::new(file, output_path.to_path_buf());
             let hr = unsafe {
                 (out_archive.vtbl().update_items)(
                     out_archive.as_ptr(),
                     stream.cast(),
-                    plan.items.len() as u32,
+                    items.len() as u32,
                     cb.cast(),
                 )
             };
             unsafe {
                 RandomOutFileStream::release_raw(stream);
             }
-            output_files.push(options.output_path.clone());
+            output_files.push(output_path.to_path_buf());
             hr
         };
 
@@ -402,27 +563,22 @@ impl SevenZipEngine {
         if hr != S_OK {
             return Err(EngineError::ComError {
                 hr: hr as u32,
-                detail: "IOutArchive::UpdateItems failed".to_string(),
+                detail: format!("IOutArchive::UpdateItems({handler_name}) failed"),
             });
         }
 
-        let output_bytes: u64 = output_files
-            .iter()
-            .filter_map(|p| fs::metadata(p).ok().map(|m| m.len()))
-            .sum();
-
-        Ok(CompressReport {
-            output_files,
-            files_added: plan.included_files,
-            dirs_added: plan.included_dirs,
-            excluded_count: plan.excluded_count,
-            input_bytes: plan.total_bytes,
-            output_bytes,
-        })
+        Ok(output_files)
     }
 }
 
-fn apply_out_properties(out_archive: &OutArchivePtr, options: &CompressOptions) -> EngineResult<()> {
+fn apply_out_properties(
+    out_archive: &OutArchivePtr,
+    format: CompressFormat,
+    level: u32,
+    password: Option<&str>,
+    encrypt_headers: bool,
+    zip_encryption: zipp_core::ZipEncryption,
+) -> EngineResult<()> {
     let mut set_props_ptr: *mut c_void = std::ptr::null_mut();
     let hr = unsafe {
         (out_archive.vtbl().base.query_interface)(
@@ -436,28 +592,32 @@ fn apply_out_properties(out_archive: &OutArchivePtr, options: &CompressOptions) 
     }
 
     let mut pairs: Vec<(String, PropVariant)> = Vec::new();
-    let has_pw = options.password.as_deref().is_some_and(|p| !p.is_empty());
+    let has_pw = password.is_some_and(|p| !p.is_empty());
 
-    match options.format {
+    match format {
         CompressFormat::SevenZip => {
-            pairs.push(("x".to_string(), PropVariant::from_u32(options.level.min(9))));
+            pairs.push(("x".to_string(), PropVariant::from_u32(level.min(9))));
             pairs.push(("mt".to_string(), PropVariant::from_bool(true)));
             if has_pw {
-                pairs.push(("he".to_string(), PropVariant::from_bool(options.encrypt_headers)));
+                pairs.push(("he".to_string(), PropVariant::from_bool(encrypt_headers)));
             }
         }
         CompressFormat::Zip => {
-            pairs.push(("x".to_string(), PropVariant::from_u32(options.level.min(9))));
+            pairs.push(("x".to_string(), PropVariant::from_u32(level.min(9))));
             pairs.push(("cu".to_string(), PropVariant::from_bool(true))); // Always store UTF-8 filenames
             pairs.push(("mt".to_string(), PropVariant::from_bool(true)));
             if has_pw {
                 pairs.push((
                     "em".to_string(),
-                    PropVariant::from_bstr(options.zip_encryption.sevenz_method()),
+                    PropVariant::from_bstr(zip_encryption.sevenz_method()),
                 ));
             }
         }
-        CompressFormat::Tar => {}
+        CompressFormat::TarGz | CompressFormat::TarXz | CompressFormat::TarBz2 => {
+            // Single-stream handlers (gzip/xz/bzip2) accept level `x` (1..=9; clamp 0 -> 1).
+            pairs.push(("x".to_string(), PropVariant::from_u32(level.clamp(1, 9))));
+        }
+        CompressFormat::Tar | CompressFormat::Wim => {}
     }
 
     if !pairs.is_empty() {

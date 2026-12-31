@@ -165,3 +165,58 @@ fn zip_slip_is_blocked_without_writing_outside() {
     assert!(matches!(err, EngineError::UnsafePath { .. }), "got {err:?}");
     assert!(!evil_target.exists(), "zip slip wrote outside target dir!");
 }
+
+#[test]
+fn iso9660_and_rar5_and_mislabelled_sniffing_work() {
+    let Some(eng) = engine() else { return };
+    let dir = samples_dir();
+
+    // 1. Real ISO 9660 (magic at 0x8001; UDF tried first and cleanly falls back to Iso)
+    let iso_sample = dir.join("sample.iso");
+    if iso_sample.is_file() {
+        let mut h = eng.open(&iso_sample, None, None).expect("open sample.iso");
+        assert!(
+            h.info().format_name.eq_ignore_ascii_case("iso"),
+            "expected Iso format, got {}",
+            h.info().format_name
+        );
+        let out_iso = dir.join("it_iso_out");
+        let _ = std::fs::remove_dir_all(&out_iso);
+        let rep = h
+            .extract(&ExtractOptions::new(&out_iso), None, None, None)
+            .expect("extract sample.iso");
+        assert_eq!(rep.extracted_files, 1);
+        let content = std::fs::read_to_string(out_iso.join("HELLO.TXT")).expect("read HELLO.TXT");
+        assert_eq!(content, "Hello from real ISO 9660 image!\n");
+        let _ = std::fs::remove_dir_all(&out_iso);
+    }
+
+    // 2. Real RAR 5.0 archive + magic sniffing under wrong extension
+    let rar_sample = dir.join("sample_v5.rar");
+    if rar_sample.is_file() {
+        let mut h = eng.open(&rar_sample, None, None).expect("open sample_v5.rar");
+        assert!(
+            h.info().format_name.eq_ignore_ascii_case("rar5"),
+            "expected Rar5 format, got {}",
+            h.info().format_name
+        );
+        let out_rar = dir.join("it_rar5_out");
+        let _ = std::fs::remove_dir_all(&out_rar);
+        let rep = h
+            .extract(&ExtractOptions::new(&out_rar), None, None, None)
+            .expect("extract sample_v5.rar");
+        assert_eq!(rep.extracted_files, 1);
+        let content =
+            std::fs::read_to_string(out_rar.join("readme_rar5.txt")).expect("read readme_rar5.txt");
+        assert_eq!(content, "Hello from real RAR5 archive!\n");
+        let _ = std::fs::remove_dir_all(&out_rar);
+
+        // Mislabelled extension (`.dat`) should still open via signature sniffing.
+        let disguised = dir.join("it_disguised.dat");
+        std::fs::copy(&rar_sample, &disguised).unwrap();
+        let dh = eng.open(&disguised, None, None).expect("open disguised rar5");
+        assert!(dh.info().format_name.eq_ignore_ascii_case("rar5"));
+        assert_eq!(dh.entries().len(), 1);
+        let _ = std::fs::remove_file(&disguised);
+    }
+}

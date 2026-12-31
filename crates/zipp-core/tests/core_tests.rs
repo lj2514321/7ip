@@ -129,3 +129,31 @@ fn scans_real_mixed_zip_sample_if_present() {
         Some("扩展头目录/正确中文名.txt")
     );
 }
+
+#[test]
+fn supported_archive_exts_and_write_formats_are_consistent() {
+    use zipp_core::{
+        builtin_presets, is_supported_archive_ext, is_supported_archive_path, CompressFormat,
+        SUPPORTED_ARCHIVE_EXTS,
+    };
+
+    assert_eq!(SUPPORTED_ARCHIVE_EXTS.len(), 26);
+    for expected in ["rar", "r00", "001", "iso", "udf", "img", "cab", "wim", "esd", "dmg", "vhd", "vhdx"] {
+        assert!(is_supported_archive_ext(expected), "missing {expected}");
+    }
+    for excluded in ["exe", "msi", "docx", "xlsx", "pdf"] {
+        assert!(!is_supported_archive_ext(excluded), "unexpected {excluded}");
+    }
+    assert!(is_supported_archive_path(Path::new("C:\\disc\\win11.ISO")));
+    assert!(is_supported_archive_path(Path::new("backup.part1.RAR")));
+
+    assert_eq!(CompressFormat::from_output_path(Path::new("a.tar.gz")), CompressFormat::TarGz);
+    assert_eq!(CompressFormat::from_output_path(Path::new("a.tgz")), CompressFormat::TarGz);
+    assert_eq!(CompressFormat::from_output_path(Path::new("a.tar.xz")), CompressFormat::TarXz);
+    assert_eq!(CompressFormat::from_output_path(Path::new("a.tar.bz2")), CompressFormat::TarBz2);
+    assert_eq!(CompressFormat::from_output_path(Path::new("a.wim")), CompressFormat::Wim);
+
+    let presets = builtin_presets();
+    assert_eq!(presets.len(), 6);
+    assert!(presets.iter().any(|p| p.id == "linux-targz" && p.format == CompressFormat::TarGz));
+}

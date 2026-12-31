@@ -30,8 +30,10 @@ const ECF_DEFAULT: u32 = 0;
 const ECF_HASSUBCOMMANDS: u32 = 0x1;
 const SIGDN_FILESYSPATH: u32 = 0x8005_8000;
 
+/// Curated archive & disk-image extensions (kept strictly aligned with `zipp_core::SUPPORTED_ARCHIVE_EXTS`).
 const ARCHIVE_EXTS: &[&str] = &[
-    "zip", "7z", "rar", "tar", "gz", "tgz", "xz", "bz2", "zst", "iso", "wim",
+    "zip", "7z", "rar", "r00", "001", "tar", "gz", "tgz", "xz", "txz", "bz2", "tbz2", "zst",
+    "tzst", "iso", "udf", "img", "wim", "esd", "cab", "dmg", "vhd", "vhdx", "lzma", "lzh", "arj",
 ];
 
 static OBJECT_COUNT: AtomicU32 = AtomicU32::new(0);

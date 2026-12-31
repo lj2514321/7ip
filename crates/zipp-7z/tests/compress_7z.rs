@@ -172,3 +172,154 @@ fn compress_zip_aes256_and_zipcrypto_and_filters() {
 
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn compress_compound_tar_and_wim_and_multivol_open() {
+    use zipp_core::ExtractOptions;
+
+    let Some(eng) = engine() else { return };
+    let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("tests-artifacts")
+        .join("multi_format_test");
+    let src = base.join("sample_project");
+    prepare_source_tree(&src);
+    let filters = FilterRules::from_custom_text(true, true, "*.log");
+    let sevenz_exe = find_7z_exe();
+
+    // 1. Compound TAR.GZ / TAR.XZ / TAR.BZ2 write -> 7z.exe verify -> transparent unwrap open & extract
+    for (filename, fmt, expected_fmt_name) in [
+        ("bundle.tar.gz", CompressFormat::TarGz, "gzip+tar"),
+        ("bundle.tar.xz", CompressFormat::TarXz, "xz+tar"),
+        ("bundle.tar.bz2", CompressFormat::TarBz2, "bzip2+tar"),
+    ] {
+        let out_arc = base.join(filename);
+        let opts = CompressOptions {
+            output_path: out_arc.clone(),
+            sources: vec![src.clone()],
+            format: fmt,
+            level: 3,
+            password: None,
+            encrypt_headers: false,
+            zip_encryption: ZipEncryption::Aes256,
+            volume_bytes: None,
+            filters: filters.clone(),
+        };
+        let rep = eng.compress(&opts, None).expect(filename);
+        assert_eq!(rep.files_added, 2);
+        assert!(out_arc.is_file());
+
+        if let Some(ref exe) = sevenz_exe {
+            let out = Command::new(exe)
+                .args(["t", &out_arc.to_string_lossy()])
+                .output()
+                .expect("7z.exe t compound");
+            assert!(out.status.success(), "7z.exe t failed on {filename}");
+        }
+
+        let mut handle = eng.open(&out_arc, None, None).expect("open compound tar");
+        assert_eq!(
+            handle.info().format_name,
+            expected_fmt_name,
+            "expected transparent unwrap for {filename}"
+        );
+        assert!(
+            handle
+                .entries()
+                .iter()
+                .any(|e| e.path.ends_with("docs/说明文档.txt")),
+            "expected unwrapped inner entry in {filename}, got: {:?}",
+            handle.entries().iter().map(|e| &e.path).collect::<Vec<_>>()
+        );
+
+        let dest = base.join(format!("ext_{filename}"));
+        let _ = fs::remove_dir_all(&dest);
+        let ext_rep = handle
+            .extract(&ExtractOptions::new(&dest), None, None, None)
+            .expect("extract unwrapped compound");
+        assert_eq!(ext_rep.extracted_files, 2);
+        let txt = fs::read_to_string(dest.join("sample_project/docs/说明文档.txt")).unwrap();
+        assert_eq!(txt, "zipp 压缩实机验证中文内容！");
+        let _ = fs::remove_dir_all(&dest);
+    }
+
+    // 2. WIM write -> 7z.exe verify -> open & extract
+    let out_wim = base.join("bundle.wim");
+    let wim_opts = CompressOptions {
+        output_path: out_wim.clone(),
+        sources: vec![src.clone()],
+        format: CompressFormat::Wim,
+        level: 0,
+        password: None,
+        encrypt_headers: false,
+        zip_encryption: ZipEncryption::Aes256,
+        volume_bytes: None,
+        filters: filters.clone(),
+    };
+    let wim_rep = eng.compress(&wim_opts, None).expect("compress wim");
+    assert_eq!(wim_rep.files_added, 2);
+    if let Some(ref exe) = sevenz_exe {
+        let out = Command::new(exe)
+            .args(["t", &out_wim.to_string_lossy()])
+            .output()
+            .expect("7z.exe t wim");
+        assert!(out.status.success(), "7z.exe t failed on wim");
+    }
+    let mut wim_h = eng.open(&out_wim, None, None).expect("open wim");
+    assert!(wim_h.info().format_name.eq_ignore_ascii_case("wim"));
+    let wim_dest = base.join("ext_wim");
+    let _ = fs::remove_dir_all(&wim_dest);
+    let wim_ext = wim_h
+        .extract(&ExtractOptions::new(&wim_dest), None, None, None)
+        .expect("extract wim");
+    assert_eq!(wim_ext.extracted_files, 2);
+    assert_eq!(
+        fs::read_to_string(wim_dest.join("sample_project/docs/说明文档.txt")).unwrap(),
+        "zipp 压缩实机验证中文内容！"
+    );
+
+    // 3. Multi-volume `.7z.001/.002/.003` open, extract, and missing-volume detection
+    let vol_base = base.join("multi_open.7z");
+    let vol_opts = CompressOptions {
+        output_path: vol_base,
+        sources: vec![src.clone()],
+        format: CompressFormat::SevenZip,
+        level: 0,
+        password: None,
+        encrypt_headers: false,
+        zip_encryption: ZipEncryption::Aes256,
+        volume_bytes: Some(2048),
+        filters,
+    };
+    let vol_rep = eng.compress(&vol_opts, None).expect("compress split 7z");
+    assert!(vol_rep.output_files.len() >= 3);
+
+    let first_vol = &vol_rep.output_files[0];
+    let mut vol_h = eng.open(first_vol, None, None).expect("open .7z.001 multivol");
+    assert!(vol_h.info().format_name.eq_ignore_ascii_case("7z"));
+    let vol_dest = base.join("ext_multivol");
+    let _ = fs::remove_dir_all(&vol_dest);
+    let vol_ext = vol_h
+        .extract(&ExtractOptions::new(&vol_dest), None, None, None)
+        .expect("extract multivol");
+    assert_eq!(vol_ext.extracted_files, 2);
+    assert_eq!(
+        fs::read_to_string(vol_dest.join("sample_project/docs/说明文档.txt")).unwrap(),
+        "zipp 压缩实机验证中文内容！"
+    );
+    drop(vol_h);
+
+    // Delete `.002` and confirm explicit missing-volume error.
+    fs::remove_file(&vol_rep.output_files[1]).unwrap();
+    let missing_err = eng.open(first_vol, None, None).err().expect("expected missing volume error");
+    let msg = missing_err.to_string();
+    assert!(
+        msg.contains("002"),
+        "expected missing volume 002 in error message, got: {msg}"
+    );
+
+    let _ = fs::remove_dir_all(&base);
+}

@@ -56,9 +56,9 @@
 - 单条目解码优先级：① GPBF `bit 11 (1<<11)` → 原生 UTF-8（不覆盖）；② Info-ZIP `0x7075`（`version == 1` 且 `crc32(raw_name) == crc`）→ UTF-8 覆盖；③ 纯 ASCII → 跳过；④ 否则用 `encoding_override` 或 `chardetng` 采样探测（最多采样 8192 字节；若猜为 UTF-8 但 `confident == false`，回退 `GB18030`）。
 
 ### 1.7 压缩与过滤（`crates/zipp-core/src/compress.rs`）
-- `CompressFormat`：`Zip ("zip")`、`SevenZip ("7z")`、`Tar ("tar")`。
+- `CompressFormat`：`Zip ("zip")`、`SevenZip ("7z")`、`Tar ("tar")`、`TarGz ("tar.gz")`、`TarXz ("tar.xz")`、`TarBz2 ("tar.bz2")`、`Wim ("wim")`。
 - `ZipEncryption`：`Aes256 ("AES256")`、`ZipCrypto ("ZipCrypto")`。
-- 内置 5 套预设 ID：`compat-zip`、`balanced-7z`、`ultra-7z`、`store-zip`、`split-7z`（100 MB 分卷）。
+- 内置 6 套预设 ID：`compat-zip`、`balanced-7z`、`ultra-7z`、`store-zip`、`split-7z`（100 MB 分卷）、`linux-targz`。
 - 过滤列表：
   - `JUNK_PATTERNS`：`Thumbs.db`、`desktop.ini`、`.DS_Store`、`__MACOSX`、`*.tmp`、`~$*`
   - `DEV_PATTERNS`：`.git`、`node_modules`、`target`、`__pycache__`、`.venv`、`*.pyc`
@@ -80,7 +80,8 @@
 - 所有 `IInArchive`、`IOutArchive`、`IInStream`、`IOutStream` 与回调 COM 对象均为单线程驱动，**必须固定在创建它的工作线程内使用与释放**（`SevenZipArchive` 不实现 `Send`/`Sync`）。
 - 进度回调默认节流 `60 ms`（达到 `total_bytes` 时必发一次）；返回 `false` 后在 `SetCompleted` / `GetStream` 返回 `E_ABORT (0x80004004)`。
 - 取消压缩时，`SevenZipEngine::compress` 会自动删除本次生成的 `output_files` 半成品。
-- `MAX_CHECK_START_POSITION = 4 MiB`（用于自解压包/偏移头识别）。
+- `MAX_CHECK_START_POSITION = 4 MiB`（用于自解压包/偏移头识别）；`HEADER_PROBE_LEN = 64 KiB`（覆盖 ISO 9660 `0x8001`、UDF 与 TAR 魔数）。
+- 复合 `.tar.*` 透明穿透阈值：`COMPOUND_MAX_OUTER_BYTES = 64 MiB`、`COMPOUND_MAX_INNER_BYTES = 256 MiB`（超限平滑回退单层显示）。
 
 ### 2.3 实测验证的 `7z.dll 26.01` 常量映射（`crates/zipp-7z/src/com.rs`）
 
@@ -99,7 +100,7 @@
 | `KPID_ENCRYPTED` | **`15`** | `VT_BOOL (11)` | 是否加密（实测为 15，非 25/26） |
 | `KPID_CRC` | `19` | `VT_UI4 (19)` | CRC32 |
 | `KPID_METHOD` | `22` | `VT_BSTR (8)` | 压缩算法描述 |
-| `KPID_IS_ANTI` | `25` | `VT_BOOL (11)` | 是否 Anti 条目（压缩写入固定 `false`） |
+| `KPID_IS_ANTI` | `21` | `VT_BOOL (11)` | 是否 Anti 条目（实测 `25` 为 `kpidUser`，压缩写入 `tar` 传 `VT_BOOL` 会触发 `E_INVALIDARG`） |
 
 **密码错误判定 quirk**：`7z.dll 26.01` 对内容加密 `.7z` 输错密码时可能返回 `OP_RES_DATA_ERROR (2)` 或 `OP_RES_CRC_ERROR (3)` 而非 `OP_RES_WRONG_PASSWORD (9)`，因此契约统一为：
 ```rust
@@ -110,7 +111,7 @@ code == OP_RES_WRONG_PASSWORD
 **压缩属性（`ISetProperties`）**：
 - `7z`：`x`（0–9）、`mt=true`；有密码时设置 `he`（`encrypt_headers`）。
 - `zip`：`x`（0–9）、**恒设 `cu=true`（UTF-8 文件名）**、`mt=true`；有密码时设置 `em`（`"AES256"` / `"ZipCrypto"`）。
-- `tar`：无附加属性。
+- `tar` / `wim`：无附加属性；`tar.gz` / `tar.xz` / `tar.bz2` 采用两阶段 `tar` → `gzip`/`xz`/`bzip2` 管道（外层传递压缩等级 `x` 夹紧至 `1..=9`），完成后自动清理临时 `.tar`。
 
 ---
 
@@ -138,7 +139,7 @@ code == OP_RES_WRONG_PASSWORD
   - 打开 / 智能解压：`Software\Classes\SystemFileAssociations\{ext}\shell\7ip.{open,smart_extract}` → `"<exe>" "%1"` / `"<exe>" smart-extract "%1"`。
 - `register_file_associations(exe_path)` / `unregister_file_associations()`：
   - 创建 `Software\Classes\7ip.archive` 并在 `Software\Classes\{ext}\OpenWithProgids` 下非侵入写入空值 `"7ip.archive"`。
-- 覆盖扩展名（11 个）：`.zip .7z .rar .tar .gz .tgz .xz .bz2 .zst .iso .wim`。
+- 覆盖扩展名（26 个，单一事实源 `zipp_core::SUPPORTED_ARCHIVE_EXTS`）：`.zip .7z .rar .r00 .001 .tar .gz .tgz .xz .txz .bz2 .tbz2 .zst .tzst .iso .udf .img .wim .esd .cab .dmg .vhd .vhdx .lzma .lzh .arj`。
 
 ### 4.2 延迟 OLE `CF_HDROP` 拖出（`crates/zipp-os/src/drag_out.rs`）
 - `start_drag_out(materializer) -> Result<bool, OsError>`：
@@ -158,7 +159,7 @@ code == OP_RES_WRONG_PASSWORD
   - 子命令 CanonicalName：`Root` (`...2D42`)、`Open` (`...2D43`)、`SmartExtract` (`...2D44`)、`Compress` (`...2D45`)
 - 行为契约：
   - 根项 `7ip`：`GetFlags` 返回 `ECF_HASSUBCOMMANDS (1)`，`GetIcon` 返回 `<7ip-app.exe>,0`，`GetState` 恒为 `ECS_ENABLED (0)`。
-  - `Open` / `SmartExtract`：仅在单选且扩展名属于 11 种归档扩展名时返回 `ECS_ENABLED (0)`，否则 `ECS_HIDDEN (2)`。
+  - `Open` / `SmartExtract`：仅在单选且扩展名属于 26 种精选归档/镜像扩展名（与 `zipp_core::SUPPORTED_ARCHIVE_EXTS` 对齐）时返回 `ECS_ENABLED (0)`，否则 `ECS_HIDDEN (2)`。
   - `Compress`：对任意文件/目录返回 `ECS_ENABLED (0)`。
   - `Invoke`：通过 `CreateProcessW` 拉起同目录或父目录的 `7ip-app.exe`（参数分别 `<path>`、`smart-extract <path>`、`--compress <paths...>`）。
 - Sparse Package 清单约束（`packaging/win11-context-menu/AppxManifest.xml`）：

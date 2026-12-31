@@ -125,43 +125,75 @@ impl SevenZipLib {
         Ok(out)
     }
 
-    /// Match format by file header signature first, then by file extension fallback.
-    pub fn match_format(&self, path: &Path, header: &[u8]) -> Option<&LoadedFormat> {
+    /// Return ordered candidate formats to try when opening `path`.
+    ///
+    /// Order:
+    /// 1. Exact signature + extension matches (preferring `Udf` over `Iso` for hybrid `.iso` images).
+    /// 2. Signature-only matches (handles renamed/mislabelled archives and `Rar` vs `Rar5`).
+    /// 3. Extension-only matches (handles SFX stubs, headerless TAR, or offset headers).
+    pub fn match_format_candidates(&self, path: &Path, header: &[u8]) -> Vec<&LoadedFormat> {
         let ext = path
             .extension()
             .map(|e| e.to_string_lossy().to_ascii_lowercase())
             .unwrap_or_default();
 
-        // 1. Exact signature match (prioritize formats matching both extension and signature).
-        let mut sig_match: Option<&LoadedFormat> = None;
-        for fmt in &self.formats {
+        let matches_sig = |fmt: &LoadedFormat| -> bool {
             let offset = fmt.signature_offset;
-            for sig in &fmt.signatures {
-                if !sig.is_empty() && header.len() >= offset + sig.len() {
-                    if &header[offset..offset + sig.len()] == sig.as_slice() {
-                        if !ext.is_empty() && fmt.info.extensions.iter().any(|e| e == &ext) {
-                            return Some(fmt);
-                        }
-                        if sig_match.is_none() {
-                            sig_match = Some(fmt);
-                        }
-                    }
-                }
+            fmt.signatures.iter().any(|sig| {
+                !sig.is_empty()
+                    && header.len() >= offset + sig.len()
+                    && &header[offset..offset + sig.len()] == sig.as_slice()
+            })
+        };
+        let matches_ext = |fmt: &LoadedFormat| -> bool {
+            !ext.is_empty() && fmt.info.extensions.iter().any(|e| e == &ext)
+        };
+
+        let mut tier1: Vec<&LoadedFormat> = Vec::new();
+        let mut tier2: Vec<&LoadedFormat> = Vec::new();
+        let mut tier3: Vec<&LoadedFormat> = Vec::new();
+
+        for fmt in &self.formats {
+            let s = matches_sig(fmt);
+            let e = matches_ext(fmt);
+            if s && e {
+                tier1.push(fmt);
+            } else if s {
+                tier2.push(fmt);
+            } else if e {
+                tier3.push(fmt);
             }
-        }
-        if let Some(fmt) = sig_match {
-            return Some(fmt);
         }
 
-        // 2. Extension fallback (handles e.g. ZIP with SFX stub or multi-volume).
-        if !ext.is_empty() {
-            for fmt in &self.formats {
-                if fmt.info.extensions.iter().any(|e| e == &ext) {
-                    return Some(fmt);
-                }
+        // For hybrid ISO+UDF images, try UDF before plain ISO9660 so modern Win10/11 ISOs show real files.
+        let prioritize_udf = |list: &mut Vec<&LoadedFormat>| {
+            if ext == "iso" || ext == "img" || ext == "udf" {
+                list.sort_by_key(|f| {
+                    if f.info.name.eq_ignore_ascii_case("udf") {
+                        0u8
+                    } else if f.info.name.eq_ignore_ascii_case("iso") {
+                        1u8
+                    } else {
+                        2u8
+                    }
+                });
+            }
+        };
+        prioritize_udf(&mut tier1);
+        prioritize_udf(&mut tier3);
+
+        let mut out: Vec<&LoadedFormat> = Vec::new();
+        for fmt in tier1.into_iter().chain(tier2).chain(tier3) {
+            if !out.iter().any(|existing| existing.clsid == fmt.clsid) {
+                out.push(fmt);
             }
         }
-        None
+        out
+    }
+
+    /// Match the highest-priority format by file header signature first, then extension fallback.
+    pub fn match_format(&self, path: &Path, header: &[u8]) -> Option<&LoadedFormat> {
+        self.match_format_candidates(path, header).into_iter().next()
     }
 }
 

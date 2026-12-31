@@ -39,6 +39,8 @@ pub const IID_ICRYPTO_GET_TEXT_PASSWORD2: Guid = sevenz_iid(0x05, 0x11);
 pub const IID_ISET_PROPERTIES: Guid = sevenz_iid(0x06, 0x03);
 pub const IID_IARCHIVE_OPEN_CALLBACK: Guid = sevenz_iid(0x06, 0x10);
 pub const IID_IARCHIVE_EXTRACT_CALLBACK: Guid = sevenz_iid(0x06, 0x20);
+pub const IID_IARCHIVE_OPEN_VOLUME_CALLBACK: Guid = sevenz_iid(0x06, 0x30);
+pub const IID_IARCHIVE_OPEN_SET_SUB_ARCHIVE_NAME: Guid = sevenz_iid(0x06, 0x50);
 pub const IID_IIN_ARCHIVE: Guid = sevenz_iid(0x06, 0x60);
 pub const IID_IARCHIVE_UPDATE_CALLBACK: Guid = sevenz_iid(0x06, 0x80);
 pub const IID_IOUT_ARCHIVE: Guid = sevenz_iid(0x06, 0xA0);
@@ -64,6 +66,8 @@ pub const HANDLER_PROP_SIGNATURE_OFFSET: u32 = 8;
 
 // 7-Zip archive item property IDs (kpid*)
 pub const KPID_PATH: u32 = 3;
+pub const KPID_NAME: u32 = 4;
+pub const KPID_EXTENSION: u32 = 5;
 pub const KPID_IS_DIR: u32 = 6;
 pub const KPID_SIZE: u32 = 7;
 pub const KPID_PACK_SIZE: u32 = 8;
@@ -73,8 +77,8 @@ pub const KPID_ATIME: u32 = 11;
 pub const KPID_MTIME: u32 = 12;
 pub const KPID_CRC: u32 = 19;
 pub const KPID_ENCRYPTED: u32 = 15;
+pub const KPID_IS_ANTI: u32 = 21;
 pub const KPID_METHOD: u32 = 22;
-pub const KPID_IS_ANTI: u32 = 25;
 
 // Extract ask modes (NAskMode)
 pub const ASK_MODE_EXTRACT: i32 = 0;
@@ -492,6 +496,28 @@ pub struct IArchiveOpenCallbackVtbl {
         files: *const u64,
         bytes: *const u64,
     ) -> HResult,
+}
+
+#[repr(C)]
+pub struct IArchiveOpenVolumeCallbackVtbl {
+    pub base: IUnknownVtbl,
+    pub get_property: unsafe extern "system" fn(
+        this: *mut c_void,
+        prop_id: u32,
+        value: *mut PropVariant,
+    ) -> HResult,
+    pub get_stream: unsafe extern "system" fn(
+        this: *mut c_void,
+        name: *const u16,
+        in_stream: *mut *mut c_void,
+    ) -> HResult,
+}
+
+#[repr(C)]
+pub struct IArchiveOpenSetSubArchiveNameVtbl {
+    pub base: IUnknownVtbl,
+    pub set_sub_archive_name:
+        unsafe extern "system" fn(this: *mut c_void, name: *const u16) -> HResult,
 }
 
 #[repr(C)]

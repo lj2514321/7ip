@@ -5474,7 +5474,7 @@ dependencies = [
 
 [[package]]
 name = "zipp-7z"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libloading",
  "thiserror 2.0.28",
@@ -5484,7 +5484,7 @@ dependencies = [
 
 [[package]]
 name = "zipp-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5502,7 +5502,7 @@ dependencies = [
 
 [[package]]
 name = "zipp-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chardetng",
  "crc32fast",
@@ -5512,7 +5512,7 @@ dependencies = [
 
 [[package]]
 name = "zipp-keyring"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "thiserror 2.0.28",
  "windows-sys 0.59.0",
@@ -5520,15 +5520,16 @@ dependencies = [
 
 [[package]]
 name = "zipp-os"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "thiserror 2.0.28",
  "windows-sys 0.59.0",
+ "zipp-core",
 ]
 
 [[package]]
 name = "zipp-shell-ext"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "zlib-rs"

@@ -19,7 +19,10 @@ pub use engine::{
     ArchiveEngine, ArchiveHandle, EngineError, EngineResult, ExtractOptions, ExtractReport,
     ProgressCallback, ProgressEvent,
 };
-pub use model::{ArchiveEntry, ArchiveFormatInfo, ArchiveInfo, EntryId, FileTime};
+pub use model::{
+    is_supported_archive_ext, is_supported_archive_path, ArchiveEntry, ArchiveFormatInfo,
+    ArchiveInfo, EntryId, FileTime, SUPPORTED_ARCHIVE_EXTS,
+};
 pub use password::{PasswordAttempt, PasswordPrompt, PasswordStage, PasswordStateMachine};
 pub use safety::{is_dangerous_entry, sanitize_archive_path, DangerReason, SafetyError};
 pub use smart_extract::{

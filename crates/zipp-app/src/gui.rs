@@ -120,6 +120,10 @@ fn format_from_index(idx: i32) -> CompressFormat {
     match idx {
         1 => CompressFormat::SevenZip,
         2 => CompressFormat::Tar,
+        3 => CompressFormat::TarGz,
+        4 => CompressFormat::TarXz,
+        5 => CompressFormat::TarBz2,
+        6 => CompressFormat::Wim,
         _ => CompressFormat::Zip,
     }
 }
@@ -129,6 +133,10 @@ fn index_from_format(fmt: CompressFormat) -> i32 {
         CompressFormat::Zip => 0,
         CompressFormat::SevenZip => 1,
         CompressFormat::Tar => 2,
+        CompressFormat::TarGz => 3,
+        CompressFormat::TarXz => 4,
+        CompressFormat::TarBz2 => 5,
+        CompressFormat::Wim => 6,
     }
 }
 
@@ -138,10 +146,7 @@ fn replace_archive_ext(path_str: &str, format: CompressFormat) -> String {
         return String::new();
     }
     let p = Path::new(trimmed);
-    let stem = p
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "archive".to_string());
+    let stem = zipp_core::smart_extract::archive_stem(p);
     let parent = p.parent().unwrap_or_else(|| Path::new(""));
     parent
         .join(format!("{stem}.{}", format.extension()))
@@ -361,10 +366,7 @@ pub fn run_gui(launch: GuiLaunch, theme_override: Option<ThemeMode>) -> Result<(
         let tx = worker_tx.clone();
         ui.on_open_archive_clicked(move || {
             let picked = rfd::FileDialog::new()
-                .add_filter(
-                    "压缩包",
-                    &["zip", "7z", "rar", "tar", "gz", "tgz", "xz", "bz2", "zst", "iso", "wim"],
-                )
+                .add_filter("压缩包与镜像", zipp_core::SUPPORTED_ARCHIVE_EXTS)
                 .add_filter("所有文件", &["*"])
                 .pick_file();
             if let Some(path) = picked {
@@ -912,8 +914,9 @@ pub fn run_gui(launch: GuiLaunch, theme_override: Option<ThemeMode>) -> Result<(
         ui.on_cmp_browse_output(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
             let fmt = format_from_index(ui.get_cmp_format_index());
+            let filter_ext = fmt.extension().rsplit('.').next().unwrap_or(fmt.extension());
             if let Some(path) = rfd::FileDialog::new()
-                .add_filter(fmt.format_name(), &[fmt.extension()])
+                .add_filter(fmt.format_name(), &[filter_ext])
                 .save_file()
             {
                 ui.set_cmp_output_path(SharedString::from(path.display().to_string()));
@@ -1148,22 +1151,12 @@ fn handle_dropped_paths(ui: &MainWindow, state: &Rc<RefCell<AppState>>, paths: V
     if paths.is_empty() {
         return;
     }
-    if paths.len() == 1 && paths[0].is_file() {
-        let ext = paths[0]
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|s| s.to_ascii_lowercase())
-            .unwrap_or_default();
-        if matches!(
-            ext.as_str(),
-            "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "zst" | "iso" | "wim"
-        ) {
-            let _ = state.borrow().worker_tx.send(WorkerCmd::Open {
-                path: paths[0].clone(),
-                encoding_override: None,
-            });
-            return;
-        }
+    if paths.len() == 1 && paths[0].is_file() && zipp_core::is_supported_archive_path(&paths[0]) {
+        let _ = state.borrow().worker_tx.send(WorkerCmd::Open {
+            path: paths[0].clone(),
+            encoding_override: None,
+        });
+        return;
     }
 
     let mut st = state.borrow_mut();

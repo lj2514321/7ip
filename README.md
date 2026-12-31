@@ -8,7 +8,7 @@
 - **秒开无黑框**：Release 采用 Slint `renderer-software` + `WINDOWS_GUI` 子系统（热启动 ~190 ms、常驻内存 ~27 MB）。
 - **UI v2 无边框双主题**：DWM 原生圆角无分层一体化窗口、浅色 + Win11 中性炭灰深色主题（跟随系统或手动切换）、幽灵工具栏、23 个统一 SVG 图标、可拖拽预览分栏（220–520 px）、表头排序、摘要卡片、完整键盘快捷键与状态栏编码快捷切换。
 - **双入口架构**：`7ip-app.exe`（桌面 GUI）+ `7ip-cli.exe`（标准控制台 CLI，兼容 PowerShell 管道与脚本）。
-- **直连 `7z.dll` 26.01**：支持 60 种格式浏览、解压、测试、内存流预览与真实取消；支持 ZIP（UTF-8 / AES-256 / ZipCrypto）、7z（等级 0–9、`-mhe=on` 加密文件名）、TAR、分卷创建与自定义预设/过滤规则。
+- **直连 `7z.dll` 26.01**：支持 60 种格式浏览、解压、测试、内存流预览与真实取消；覆盖 26 个精选归档/镜像扩展名（含 `rar`/`r00`/`001`/`iso`/`udf`/`img`/`wim`/`esd`/`cab`/`dmg`/`vhd`/`vhdx` 等）；64 KiB 魔数嗅探与多候选回退（UDF 优先于 ISO、`Rar`/`Rar5` 与错扩展名自动识别）；支持 `IArchiveOpenVolumeCallback` 分卷与 `.001` 拼合流打开及缺卷报错；`.tar.gz`/`.tar.xz`/`.tar.bz2`/`.tar.zst` 自动透明穿透；写入支持 7 种格式（ZIP / 7z / TAR / TAR.GZ / TAR.XZ / TAR.BZ2 / WIM）与 6 套内置预设/过滤规则。
 - **中文/日韩旧 ZIP 自动识别**：纯 Rust 中央目录预扫描（支持 Zip64、Info-ZIP `0x7075` 优先、`chardetng`/`encoding_rs` 探测混合编码），支持手动切换编码重开。
 - **智能解压与安全防护**：防套娃 + 通用目录名提示 + 分卷去重 + Zip Slip 路径穿越拦截 + 高危扩展名/双扩展名/`U+202E` 伪装名二次确认。
 - **系统集成**：Windows Credential Manager 持久化密码本 + 管理弹窗、经典 HKCU 右键菜单、Win11 一级右键菜单 COM DLL（`zipp_shell_ext.dll` + Sparse Package）、`WM_DROPFILES` 拖入打开/压缩、OLE 延迟解压 `CF_HDROP` 拖出到桌面/资源管理器、回收站安全删除。

@@ -1,4 +1,27 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// Curated set of 26 high-frequency archive and disk-image extensions (lowercase, without leading dot).
+///
+/// Serves as the single source of truth for file dialogs, drag-in detection, nested archive opening,
+/// classic HKCU context menus, and `OpenWithProgids` associations (excludes installers/office docs
+/// like `.exe`, `.msi`, `.docx`).
+pub const SUPPORTED_ARCHIVE_EXTS: &[&str] = &[
+    "zip", "7z", "rar", "r00", "001", "tar", "gz", "tgz", "xz", "txz", "bz2", "tbz2", "zst",
+    "tzst", "iso", "udf", "img", "wim", "esd", "cab", "dmg", "vhd", "vhdx", "lzma", "lzh", "arj",
+];
+
+/// Return `true` if `ext` (with or without leading `.`) is in [`SUPPORTED_ARCHIVE_EXTS`].
+pub fn is_supported_archive_ext(ext: &str) -> bool {
+    let clean = ext.trim_start_matches('.').to_ascii_lowercase();
+    SUPPORTED_ARCHIVE_EXTS.contains(&clean.as_str())
+}
+
+/// Return `true` if `path` has an extension listed in [`SUPPORTED_ARCHIVE_EXTS`].
+pub fn is_supported_archive_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(is_supported_archive_ext)
+}
 
 /// Archive entry index inside the underlying engine (0-based).
 pub type EntryId = u32;

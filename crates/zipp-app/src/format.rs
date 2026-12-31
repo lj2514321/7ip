@@ -386,13 +386,5 @@ pub fn build_display_items(
 }
 
 pub fn is_nested_archive(path: &str) -> bool {
-    let ext = path
-        .rsplit('.')
-        .next()
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_default();
-    matches!(
-        ext.as_str(),
-        "zip" | "7z" | "rar" | "tar" | "gz" | "xz" | "bz2" | "zst" | "iso"
-    )
+    zipp_core::is_supported_archive_path(std::path::Path::new(path))
 }

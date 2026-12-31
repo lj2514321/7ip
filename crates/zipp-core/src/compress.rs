@@ -9,22 +9,79 @@ pub enum CompressFormat {
     Zip,
     SevenZip,
     Tar,
+    TarGz,
+    TarXz,
+    TarBz2,
+    Wim,
 }
 
 impl CompressFormat {
+    /// File extension (without leading dot) used for default output names.
     pub fn extension(self) -> &'static str {
         match self {
             CompressFormat::Zip => "zip",
             CompressFormat::SevenZip => "7z",
             CompressFormat::Tar => "tar",
+            CompressFormat::TarGz => "tar.gz",
+            CompressFormat::TarXz => "tar.xz",
+            CompressFormat::TarBz2 => "tar.bz2",
+            CompressFormat::Wim => "wim",
         }
     }
 
+    /// Canonical format identifier used in presets and CLI diagnostics.
     pub fn format_name(self) -> &'static str {
+        self.extension()
+    }
+
+    /// Detect the target format from an output path (recognizes `.tar.gz`/`.tgz`/`.tar.xz`/`.txz`/`.tar.bz2`/`.tbz2`/`.wim`).
+    pub fn from_output_path(path: &Path) -> Self {
+        let lower = path
+            .file_name()
+            .map(|s| s.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
+            return CompressFormat::TarGz;
+        }
+        if lower.ends_with(".tar.xz") || lower.ends_with(".txz") {
+            return CompressFormat::TarXz;
+        }
+        if lower.ends_with(".tar.bz2") || lower.ends_with(".tbz2") || lower.ends_with(".tbz") {
+            return CompressFormat::TarBz2;
+        }
+        match path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("7z") => CompressFormat::SevenZip,
+            Some("tar") => CompressFormat::Tar,
+            Some("wim") => CompressFormat::Wim,
+            _ => CompressFormat::Zip,
+        }
+    }
+
+    /// Parse a persisted format identifier (as stored in `presets.tsv`).
+    pub fn from_id(id: &str) -> Self {
+        match id.trim().to_ascii_lowercase().as_str() {
+            "7z" => CompressFormat::SevenZip,
+            "tar" => CompressFormat::Tar,
+            "tar.gz" | "tgz" => CompressFormat::TarGz,
+            "tar.xz" | "txz" => CompressFormat::TarXz,
+            "tar.bz2" | "tbz2" => CompressFormat::TarBz2,
+            "wim" => CompressFormat::Wim,
+            _ => CompressFormat::Zip,
+        }
+    }
+
+    /// True if this format requires a two-stage `tar` -> single-stream compression pipeline.
+    pub fn outer_stream_handler(self) -> Option<&'static str> {
         match self {
-            CompressFormat::Zip => "zip",
-            CompressFormat::SevenZip => "7z",
-            CompressFormat::Tar => "tar",
+            CompressFormat::TarGz => Some("gzip"),
+            CompressFormat::TarXz => Some("xz"),
+            CompressFormat::TarBz2 => Some("bzip2"),
+            _ => None,
         }
     }
 
@@ -119,6 +176,17 @@ pub fn builtin_presets() -> Vec<CompressPreset> {
             encrypt_headers: true,
             zip_encryption: ZipEncryption::Aes256,
             volume_bytes: Some(100 * 1024 * 1024),
+            exclude_junk: true,
+            exclude_dev: false,
+        },
+        CompressPreset {
+            id: "linux-targz".to_string(),
+            label: "Linux 通用 TAR.GZ".to_string(),
+            format: CompressFormat::TarGz,
+            level: 5,
+            encrypt_headers: false,
+            zip_encryption: ZipEncryption::Aes256,
+            volume_bytes: None,
             exclude_junk: true,
             exclude_dev: false,
         },
@@ -428,11 +496,7 @@ pub fn load_custom_presets(path: &Path) -> Vec<CompressPreset> {
         if cols.len() < 9 {
             continue;
         }
-        let format = match cols[2] {
-            "7z" => CompressFormat::SevenZip,
-            "tar" => CompressFormat::Tar,
-            _ => CompressFormat::Zip,
-        };
+        let format = CompressFormat::from_id(cols[2]);
         let zip_encryption = match cols[5] {
             "zipcrypto" => ZipEncryption::ZipCrypto,
             _ => ZipEncryption::Aes256,

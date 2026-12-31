@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+zipp-core = { path = "../zipp-core" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

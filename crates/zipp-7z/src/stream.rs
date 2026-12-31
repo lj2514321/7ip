@@ -132,6 +132,270 @@ unsafe extern "system" fn in_seek(
     }
 }
 
+// --- MultiVolInStream (virtual concatenated IInStream for `.001`, `.002`, ... split volumes) ---
+
+struct InVolumePart {
+    file: File,
+    start: u64,
+    len: u64,
+}
+
+#[repr(C)]
+pub struct MultiVolInStream {
+    pub vtbl: *const IInStreamVtbl,
+    ref_count: AtomicU32,
+    parts: Vec<InVolumePart>,
+    total_len: u64,
+    cursor: u64,
+}
+
+static MULTIVOL_IN_VTBL: IInStreamVtbl = IInStreamVtbl {
+    base: ISequentialInStreamVtbl {
+        base: IUnknownVtbl {
+            query_interface: mvin_qi,
+            add_ref: mvin_add_ref,
+            release: mvin_release,
+        },
+        read: mvin_read,
+    },
+    seek: mvin_seek,
+};
+
+impl MultiVolInStream {
+    pub fn open_volumes(paths: &[std::path::PathBuf]) -> std::io::Result<*mut Self> {
+        let mut parts = Vec::with_capacity(paths.len());
+        let mut offset = 0u64;
+        for p in paths {
+            let file = File::open(p)?;
+            let len = file.metadata()?.len();
+            parts.push(InVolumePart {
+                file,
+                start: offset,
+                len,
+            });
+            offset = offset.saturating_add(len);
+        }
+        Ok(Box::into_raw(Box::new(Self {
+            vtbl: &MULTIVOL_IN_VTBL,
+            ref_count: AtomicU32::new(1),
+            parts,
+            total_len: offset,
+            cursor: 0,
+        })))
+    }
+}
+
+unsafe extern "system" fn mvin_qi(
+    this: *mut c_void,
+    riid: *const Guid,
+    ppv: *mut *mut c_void,
+) -> HResult {
+    if ppv.is_null() || riid.is_null() {
+        return E_FAIL;
+    }
+    let iid = *riid;
+    if iid == IID_IUNKNOWN || iid == IID_ISEQUENTIAL_IN_STREAM || iid == IID_IIN_STREAM {
+        mvin_add_ref(this);
+        *ppv = this;
+        S_OK
+    } else {
+        *ppv = std::ptr::null_mut();
+        E_NOINTERFACE
+    }
+}
+
+unsafe extern "system" fn mvin_add_ref(this: *mut c_void) -> u32 {
+    let me = &*(this.cast::<MultiVolInStream>());
+    me.ref_count.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+unsafe extern "system" fn mvin_release(this: *mut c_void) -> u32 {
+    let me = this.cast::<MultiVolInStream>();
+    let prev = (*me).ref_count.fetch_sub(1, Ordering::AcqRel);
+    if prev == 1 {
+        drop(Box::from_raw(me));
+    }
+    prev.saturating_sub(1)
+}
+
+unsafe extern "system" fn mvin_read(
+    this: *mut c_void,
+    data: *mut c_void,
+    size: u32,
+    processed_size: *mut u32,
+) -> HResult {
+    let me = &mut *(this.cast::<MultiVolInStream>());
+    if !processed_size.is_null() {
+        *processed_size = 0;
+    }
+    if size == 0 || me.cursor >= me.total_len {
+        return S_OK;
+    }
+    if data.is_null() {
+        return E_FAIL;
+    }
+    let out = std::slice::from_raw_parts_mut(data.cast::<u8>(), size as usize);
+    let mut total_read = 0usize;
+
+    while total_read < out.len() && me.cursor < me.total_len {
+        let Some(part) = me
+            .parts
+            .iter_mut()
+            .find(|p| me.cursor >= p.start && me.cursor < p.start + p.len)
+        else {
+            break;
+        };
+        let local_off = me.cursor - part.start;
+        let remain_in_part = (part.len - local_off) as usize;
+        let want = (out.len() - total_read).min(remain_in_part);
+        if part.file.seek(SeekFrom::Start(local_off)).is_err() {
+            return E_FAIL;
+        }
+        match part.file.read(&mut out[total_read..total_read + want]) {
+            Ok(0) => break,
+            Ok(n) => {
+                total_read += n;
+                me.cursor += n as u64;
+            }
+            Err(_) => return E_FAIL,
+        }
+    }
+
+    if !processed_size.is_null() {
+        *processed_size = total_read as u32;
+    }
+    S_OK
+}
+
+unsafe extern "system" fn mvin_seek(
+    this: *mut c_void,
+    offset: i64,
+    seek_origin: u32,
+    new_position: *mut u64,
+) -> HResult {
+    let me = &mut *(this.cast::<MultiVolInStream>());
+    let base: i128 = match seek_origin {
+        STREAM_SEEK_SET => 0,
+        STREAM_SEEK_CUR => me.cursor as i128,
+        STREAM_SEEK_END => me.total_len as i128,
+        _ => return E_FAIL,
+    };
+    let next = base + offset as i128;
+    if next < 0 {
+        return E_FAIL;
+    }
+    me.cursor = next as u64;
+    if !new_position.is_null() {
+        *new_position = me.cursor;
+    }
+    S_OK
+}
+
+// --- BoundedOutFileStream (sequential out stream with hard byte cap for compound TAR unwrap) ---
+
+#[repr(C)]
+pub struct BoundedOutFileStream {
+    pub vtbl: *const ISequentialOutStreamVtbl,
+    ref_count: AtomicU32,
+    file: File,
+    max_bytes: u64,
+    written: u64,
+    pub exceeded: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+static BOUNDED_OUT_VTBL: ISequentialOutStreamVtbl = ISequentialOutStreamVtbl {
+    base: IUnknownVtbl {
+        query_interface: bout_qi,
+        add_ref: bout_add_ref,
+        release: bout_release,
+    },
+    write: bout_write,
+};
+
+impl BoundedOutFileStream {
+    pub fn new(
+        file: File,
+        max_bytes: u64,
+        exceeded: std::rc::Rc<std::cell::Cell<bool>>,
+    ) -> *mut Self {
+        Box::into_raw(Box::new(Self {
+            vtbl: &BOUNDED_OUT_VTBL,
+            ref_count: AtomicU32::new(1),
+            file,
+            max_bytes,
+            written: 0,
+            exceeded,
+        }))
+    }
+}
+
+unsafe extern "system" fn bout_qi(
+    this: *mut c_void,
+    riid: *const Guid,
+    ppv: *mut *mut c_void,
+) -> HResult {
+    if ppv.is_null() || riid.is_null() {
+        return E_FAIL;
+    }
+    let iid = *riid;
+    if iid == IID_IUNKNOWN || iid == IID_ISEQUENTIAL_OUT_STREAM {
+        bout_add_ref(this);
+        *ppv = this;
+        S_OK
+    } else {
+        *ppv = std::ptr::null_mut();
+        E_NOINTERFACE
+    }
+}
+
+unsafe extern "system" fn bout_add_ref(this: *mut c_void) -> u32 {
+    let me = &*(this.cast::<BoundedOutFileStream>());
+    me.ref_count.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+unsafe extern "system" fn bout_release(this: *mut c_void) -> u32 {
+    let me = this.cast::<BoundedOutFileStream>();
+    let prev = (*me).ref_count.fetch_sub(1, Ordering::AcqRel);
+    if prev == 1 {
+        let _ = (*me).file.flush();
+        drop(Box::from_raw(me));
+    }
+    prev.saturating_sub(1)
+}
+
+unsafe extern "system" fn bout_write(
+    this: *mut c_void,
+    data: *const c_void,
+    size: u32,
+    processed_size: *mut u32,
+) -> HResult {
+    let me = &mut *(this.cast::<BoundedOutFileStream>());
+    if !processed_size.is_null() {
+        *processed_size = 0;
+    }
+    if size == 0 {
+        return S_OK;
+    }
+    if data.is_null() {
+        return E_FAIL;
+    }
+    if me.written.saturating_add(size as u64) > me.max_bytes {
+        me.exceeded.set(true);
+        return crate::com::E_ABORT;
+    }
+    let slice = std::slice::from_raw_parts(data.cast::<u8>(), size as usize);
+    match me.file.write_all(slice) {
+        Ok(()) => {
+            me.written += size as u64;
+            if !processed_size.is_null() {
+                *processed_size = size;
+            }
+            S_OK
+        }
+        Err(_) => E_FAIL,
+    }
+}
+
 #[repr(C)]
 pub struct OutFileStream {
     pub vtbl: *const ISequentialOutStreamVtbl,

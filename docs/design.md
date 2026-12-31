@@ -18,9 +18,10 @@
 - **现代交互**：无边框一体化双主题（浅色 + Win11 中性炭灰深色）、精简幽灵工具栏、23 个统一 SVG 图标、精简压缩预设视图 + 可折叠高级选项、内存流预览与高危文件安全拦截。
 
 ### 当前状态与延后项
-- **已完成（v0.1.0）**：
+- **已完成（v0.2.0）**：
   - 6-crate workspace：`zipp-core`、`zipp-7z`、`zipp-keyring`、`zipp-os`、`zipp-shell-ext`、`zipp-app`（双二进制 `7ip-app.exe` + `7ip-cli.exe`）。
-  - 浏览、解压、测试、内存流预览（文本 ≤ 2 MiB / 图片 ≤ 20 MiB）、创建压缩包（ZIP / 7z / TAR、加密、分卷、过滤规则与自定义预设）。
+  - 浏览、解压、测试、内存流预览（文本 ≤ 2 MiB / 图片 ≤ 20 MiB）、64 KiB 魔数嗅探与多候选回退（UDF 优先于 ISO、`Rar`/`Rar5`、错扩展名）、`IArchiveOpenVolumeCallback` 分卷与 `.001` 拼合流、复合 `.tar.*` 透明穿透、26 个精选归档/镜像扩展名入口。
+  - 创建压缩包：7 种写入格式（ZIP / 7z / TAR / TAR.GZ / TAR.XZ / TAR.BZ2 / WIM）、6 套内置预设、加密、分卷、过滤规则与自定义预设。
   - 系统集成：HKCU 经典右键菜单与 `OpenWithProgids`、Win11 一级右键菜单 COM DLL（`IExplorerCommand` + Sparse Package）、`WM_DROPFILES` 拖入、OLE 延迟解压 `CF_HDROP` `DoDragDrop` 拖出、回收站删除、PE 图标嵌入。
 - **延后到后续阶段**：
   - 正式代码签名 MSIX Sparse Package 分发（当前为 Developer Mode 松散注册）。
@@ -77,7 +78,7 @@ zipp/
 
 ### 4.1 `7z.dll 26.01` 动态加载与实测 Quirks
 - 绝对路径优先：`ZIPP_7Z_DLL`（仅绝对路径）→ `<exe_dir>/lib/7z.dll` → `<exe_dir>/7z.dll` → 系统 7-Zip 安装目录。
-- 实测 `GetPropertyInfo` 确认 `kpidEncrypted = 15`（`VT_BOOL`），`NHandlerPropID::kUpdate = 4`。
+- 实测 `GetPropertyInfo` 与 `tar` `UpdateItems` 追踪确认 `kpidEncrypted = 15`（`VT_BOOL`）、`KPID_IS_ANTI = 21`（`25` 实为 `kpidUser`）、`NHandlerPropID::kUpdate = 4`。
 - 实测内容加密 `.7z` 输错密码时返回 `op_res = 2 (kDataError)` 而非 `9 (kWrongPassword)`，因此结合 `password_requested` 判定错误密码。
 - 进度节流 `60 ms`；取消操作返回 `E_ABORT`，并在压缩取消后自动删除半成品输出文件。
 
