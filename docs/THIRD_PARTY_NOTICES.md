@@ -1,16 +1,16 @@
 # Third-Party Notices & License Compliance
 
-## zipp
+## 7ip
 - License: GPL-3.0-or-later
 
 ## 7-Zip (`7z.dll` / `7z.so`)
-- `zipp` dynamically loads the unmodified official `7z.dll` (or `7z.so`) at runtime from `<exe_dir>/lib/7z.dll` (no static linking or modification).
+- `7ip` dynamically loads the unmodified official `7z.dll` (or `7z.so`) at runtime from `<exe_dir>/lib/7z.dll` (no static linking or modification).
 - 7-Zip is licensed under the **GNU LGPL v2.1+** (with **unRAR restriction** for the RAR decompression code: you may not use the unRAR source code to reverse-engineer the RAR compression algorithm).
 - Users may replace `lib/7z.dll` with any compatible official 7-Zip build.
 - Official source & full license: https://www.7-zip.org/
 
 ## Slint
-- Used under its open-source license (**GPL-3.0-only** / compatible with GPL-3.0-or-later distribution of `zipp`).
+- Used under its open-source license (**GPL-3.0-only** / compatible with GPL-3.0-or-later distribution of `7ip`).
 - https://slint.dev/
 
 ## Other Key Dependencies

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Register zipp Win11 top-level Explorer Context Menu (Sparse Package) using Developer Mode.
+  Register 7ip Win11 top-level Explorer Context Menu (Sparse Package) using Developer Mode.
 #>
 param(
     [string]$DistDir = (Resolve-Path (Join-Path $PSScriptRoot "..\dist")).Path
@@ -43,5 +43,5 @@ for name, sz in [('StoreLogo.png', 50), ('Square44x44Logo.png', 44), ('Square150
 "
 
 Add-AppxPackage -Register $manifestDst -ExternalLocation $DistDir
-Write-Host "Registered zipp Win11 top-level context menu from $DistDir"
+Write-Host "Registered 7ip Win11 top-level context menu from $DistDir"
 Write-Host "To uninstall, run: .\scripts\unregister_win11_menu.ps1"

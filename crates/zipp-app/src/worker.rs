@@ -164,8 +164,8 @@ where
         let mut current_path: Option<PathBuf> = None;
         let mut session_password: Option<String> = None;
         let mut drag_seq: u64 = 0;
-        let temp_root = std::env::temp_dir().join("zipp-preview");
-        let drag_root = std::env::temp_dir().join("zipp-drag");
+        let temp_root = std::env::temp_dir().join("7ip-preview");
+        let drag_root = std::env::temp_dir().join("7ip-drag");
 
         while let Ok(cmd) = rx.recv() {
             match cmd {

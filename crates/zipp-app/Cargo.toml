@@ -6,11 +6,11 @@ license.workspace = true
 build = "build.rs"
 
 [[bin]]
-name = "zipp-app"
+name = "7ip-app"
 path = "src/main.rs"
 
 [[bin]]
-name = "zipp-cli"
+name = "7ip-cli"
 path = "src/bin/zipp-cli.rs"
 
 [dependencies]

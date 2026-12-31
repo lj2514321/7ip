@@ -91,7 +91,7 @@ impl PasswordStore for WindowsCredentialStore {
 
     fn save(&self, label: &str, password: &str) -> Result<(), KeyringError> {
         let mut target = self.target_name(label);
-        let mut user: Vec<u16> = "zipp"
+        let mut user: Vec<u16> = "7ip"
             .encode_utf16()
             .chain(std::iter::once(0))
             .collect();

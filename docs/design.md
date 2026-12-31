@@ -1,8 +1,9 @@
-# zipp 设计规格文档
+# 7ip 设计规格文档
 
 > 版本：v1.0（实现对齐版）  
 > 定位：基于官方 `7z.dll` / `7z.so` 的现代轻量开源解/压缩工具（Windows 优先，保留跨平台架构边界）。  
-> 接口契约与实测 ABI 常量详见 [contracts.md](contracts.md)。
+> 接口契约与实测 ABI 常量详见 [contracts.md](contracts.md)。  
+> 注：因 Rust 库 crate 名不能以数字开头，内部工作区 crate 保持 `zipp-*`，对外产品名、二进制 (`7ip-app.exe` / `7ip-cli.exe`)、配置目录与系统注册均统一为 `7ip`。
 
 ---
 
@@ -18,7 +19,7 @@
 
 ### 当前状态与延后项
 - **已完成（v0.1.0）**：
-  - 6-crate workspace：`zipp-core`、`zipp-7z`、`zipp-keyring`、`zipp-os`、`zipp-shell-ext`、`zipp-app`（双二进制 `zipp-app.exe` + `zipp-cli.exe`）。
+  - 6-crate workspace：`zipp-core`、`zipp-7z`、`zipp-keyring`、`zipp-os`、`zipp-shell-ext`、`zipp-app`（双二进制 `7ip-app.exe` + `7ip-cli.exe`）。
   - 浏览、解压、测试、内存流预览（文本 ≤ 2 MiB / 图片 ≤ 20 MiB）、创建压缩包（ZIP / 7z / TAR、加密、分卷、过滤规则与自定义预设）。
   - 系统集成：HKCU 经典右键菜单与 `OpenWithProgids`、Win11 一级右键菜单 COM DLL（`IExplorerCommand` + Sparse Package）、`WM_DROPFILES` 拖入、OLE 延迟解压 `CF_HDROP` `DoDragDrop` 拖出、回收站删除、PE 图标嵌入。
 - **延后到后续阶段**：
@@ -96,11 +97,11 @@ zipp/
 - `no-frame: true` 自定义标题栏配合 DWM `DWMWCP_ROUND` 原生圆角与阴影，统一 `Theme.bg` 消除窗体与内容分层。
 - 浅色主题 + Win11 中性炭灰深色主题（`#1C1D21` / `#23252B` / `#31343C`），支持跟随系统（`AppsUseLightTheme`）与手动切换，并同步 `Palette.color-scheme`。
 - 标题栏拖动区限制在左侧弹性布局内，移动超过 3px 后调用异步 `PostMessageW(WM_NCLBUTTONDOWN, HTCAPTION, 0)`；最小化/最大化/还原直接走 Win32 `ShowWindow`，确保右侧窗口按钮与工具栏幽灵按钮点击完全灵敏。
-- 偏好（主题、预览栏开关与宽度、窗口尺寸、解压后动作、上次目录）持久化在 `%APPDATA%\zipp\settings.tsv`；自定义压缩预设持久化在 `presets.tsv`。
+- 偏好（主题、预览栏开关与宽度、窗口尺寸、解压后动作、上次目录）持久化在 `%APPDATA%\7ip\settings.tsv`；自定义压缩预设持久化在 `presets.tsv`。
 
 ### 4.5 Windows 11 原生一级右键菜单
 - `zipp_shell_ext.dll` 通过 `exports.def` 以 `PRIVATE` 导出 `DllGetClassObject` / `DllCanUnloadNow`，注册独立 CLSID `{8E5B2D41-7C3A-4F92-9A6E-1B0D5C8A2E47}`。
-- `AppxManifest.xml` 对齐 Win11 Sparse Package 规范：`Verb Id="ZippRoot"`（无点号满足正则 `([A-Za-z0-9]*)`）、`AppListEntry="none"`、`unvirtualizedResources`、`<com:Extension>` 置于 `<desktop4:Extension>` 之前。
+- `AppxManifest.xml` 对齐 Win11 Sparse Package 规范：`Identity Name="7ip.win11.contextmenu"`、`Application Id="SevenIp"`、`Verb Id="SevenIpRoot"`（满足 schema 正则，无点号且 `Application Id` 字母开头）、`AppListEntry="none"`、`unvirtualizedResources`、`<com:Extension>` 置于 `<desktop4:Extension>` 之前。
 
 ### 4.6 预览与拖放
 - 内存流预览（文本 ≤ `2 MiB`，图片 ≤ `20 MiB`）；嵌套压缩包允许临时解压并在新 `zipp-app` 窗口打开。

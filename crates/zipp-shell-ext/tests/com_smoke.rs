@@ -100,7 +100,7 @@ fn shell_ext_com_factory_and_subcommands_work() {
         let root = root_ptr.cast::<Obj<ExplorerCmdVtbl>>();
         let mut title_p: *mut u16 = ptr::null_mut();
         assert_eq!(((*(*root).vtbl).get_title)(root_ptr, ptr::null_mut(), &mut title_p), 0);
-        assert_eq!(take_pwstr(title_p), "zipp");
+        assert_eq!(take_pwstr(title_p), "7ip");
 
         let mut flags = 0u32;
         assert_eq!(((*(*root).vtbl).get_flags)(root_ptr, &mut flags), 0);
@@ -124,7 +124,7 @@ fn shell_ext_com_factory_and_subcommands_work() {
             titles.push(take_pwstr(tp));
             ((*(*co).vtbl).base.release)(c);
         }
-        assert_eq!(titles, vec!["用 zipp 打开", "智能解压到此处", "用 zipp 压缩…"]);
+        assert_eq!(titles, vec!["用 7ip 打开", "智能解压到此处", "用 7ip 压缩…"]);
 
         ((*(*en).vtbl).base.release)(enum_ptr);
         ((*(*root).vtbl).base.release)(root_ptr);

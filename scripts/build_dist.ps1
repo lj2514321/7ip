@@ -16,8 +16,8 @@ try {
     New-Item -ItemType Directory -Force -Path (Join-Path $dist "lib") | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $dist "Assets") | Out-Null
 
-    Copy-Item (Join-Path $root "target\release\zipp-app.exe") (Join-Path $dist "zipp-app.exe") -Force
-    Copy-Item (Join-Path $root "target\release\zipp-cli.exe") (Join-Path $dist "zipp-cli.exe") -Force
+    Copy-Item (Join-Path $root "target\release\7ip-app.exe") (Join-Path $dist "7ip-app.exe") -Force
+    Copy-Item (Join-Path $root "target\release\7ip-cli.exe") (Join-Path $dist "7ip-cli.exe") -Force
     Copy-Item (Join-Path $root "target\release\zipp_shell_ext.dll") (Join-Path $dist "zipp_shell_ext.dll") -Force
     if (Test-Path $SevenZipDll) {
         Copy-Item $SevenZipDll (Join-Path $dist "lib\7z.dll") -Force

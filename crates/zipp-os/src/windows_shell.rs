@@ -70,10 +70,10 @@ impl ShellIntegration for WindowsShellIntegration {
 
         // Compress entry for all files and folders (HKCU — no admin required).
         for root in [
-            r"Software\Classes\*\shell\zipp.compress",
-            r"Software\Classes\Directory\shell\zipp.compress",
+            r"Software\Classes\*\shell\7ip.compress",
+            r"Software\Classes\Directory\shell\7ip.compress",
         ] {
-            write_reg_default_sz(root, "用 zipp 压缩…")?;
+            write_reg_default_sz(root, "用 7ip 压缩…")?;
             write_reg_named_sz(root, "Icon", &format!("\"{exe}\",0"))?;
             write_reg_default_sz(
                 &format!(r"{root}\command"),
@@ -83,8 +83,8 @@ impl ShellIntegration for WindowsShellIntegration {
 
         // Open & Smart Extract entries for common archive extensions.
         for ext in ARCHIVE_EXTS {
-            let open_key = format!(r"Software\Classes\SystemFileAssociations\{ext}\shell\zipp.open");
-            write_reg_default_sz(&open_key, "用 zipp 打开")?;
+            let open_key = format!(r"Software\Classes\SystemFileAssociations\{ext}\shell\7ip.open");
+            write_reg_default_sz(&open_key, "用 7ip 打开")?;
             write_reg_named_sz(&open_key, "Icon", &format!("\"{exe}\",0"))?;
             write_reg_default_sz(
                 &format!(r"{open_key}\command"),
@@ -92,9 +92,9 @@ impl ShellIntegration for WindowsShellIntegration {
             )?;
 
             let smart_key = format!(
-                r"Software\Classes\SystemFileAssociations\{ext}\shell\zipp.smart_extract"
+                r"Software\Classes\SystemFileAssociations\{ext}\shell\7ip.smart_extract"
             );
-            write_reg_default_sz(&smart_key, "zipp 智能解压到此处")?;
+            write_reg_default_sz(&smart_key, "7ip 智能解压到此处")?;
             write_reg_named_sz(&smart_key, "Icon", &format!("\"{exe}\",0"))?;
             write_reg_default_sz(
                 &format!(r"{smart_key}\command"),
@@ -106,14 +106,14 @@ impl ShellIntegration for WindowsShellIntegration {
     }
 
     fn unregister_context_menu(&self) -> Result<(), OsError> {
-        delete_reg_tree(r"Software\Classes\*\shell\zipp.compress")?;
-        delete_reg_tree(r"Software\Classes\Directory\shell\zipp.compress")?;
+        delete_reg_tree(r"Software\Classes\*\shell\7ip.compress")?;
+        delete_reg_tree(r"Software\Classes\Directory\shell\7ip.compress")?;
         for ext in ARCHIVE_EXTS {
             delete_reg_tree(&format!(
-                r"Software\Classes\SystemFileAssociations\{ext}\shell\zipp.open"
+                r"Software\Classes\SystemFileAssociations\{ext}\shell\7ip.open"
             ))?;
             delete_reg_tree(&format!(
-                r"Software\Classes\SystemFileAssociations\{ext}\shell\zipp.smart_extract"
+                r"Software\Classes\SystemFileAssociations\{ext}\shell\7ip.smart_extract"
             ))?;
         }
         Ok(())
@@ -121,20 +121,20 @@ impl ShellIntegration for WindowsShellIntegration {
 
     fn register_file_associations(&self, exe_path: &Path) -> Result<(), OsError> {
         let exe = exe_path.display().to_string();
-        write_reg_default_sz(r"Software\Classes\zipp.archive", "zipp 压缩包")?;
+        write_reg_default_sz(r"Software\Classes\7ip.archive", "7ip 压缩包")?;
         write_reg_default_sz(
-            r"Software\Classes\zipp.archive\DefaultIcon",
+            r"Software\Classes\7ip.archive\DefaultIcon",
             &format!("\"{exe}\",0"),
         )?;
         write_reg_default_sz(
-            r"Software\Classes\zipp.archive\shell\open\command",
+            r"Software\Classes\7ip.archive\shell\open\command",
             &format!("\"{exe}\" \"%1\""),
         )?;
         for ext in ARCHIVE_EXTS {
             // Register non-invasively under OpenWithProgids so the user stays in control of defaults.
             write_reg_named_sz(
                 &format!(r"Software\Classes\{ext}\OpenWithProgids"),
-                "zipp.archive",
+                "7ip.archive",
                 "",
             )?;
         }
@@ -142,9 +142,9 @@ impl ShellIntegration for WindowsShellIntegration {
     }
 
     fn unregister_file_associations(&self) -> Result<(), OsError> {
-        delete_reg_tree(r"Software\Classes\zipp.archive")?;
+        delete_reg_tree(r"Software\Classes\7ip.archive")?;
         for ext in ARCHIVE_EXTS {
-            delete_reg_value(&format!(r"Software\Classes\{ext}\OpenWithProgids"), "zipp.archive")?;
+            delete_reg_value(&format!(r"Software\Classes\{ext}\OpenWithProgids"), "7ip.archive")?;
         }
         Ok(())
     }

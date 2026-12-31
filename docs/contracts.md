@@ -1,4 +1,4 @@
-# zipp 接口契约与协议规范
+# 7ip 接口契约与协议规范
 
 > 适用版本：v0.1.0（实现基线：`rustc 1.101.0` / `7z.dll 26.01 x64` / `slint 1.19`）  
 > 本文档仅描述当前代码库中**已实现并经验证**的真实契约、常量、线程不变量与文件格式。
@@ -121,8 +121,8 @@ code == OP_RES_WRONG_PASSWORD
   - `list_entries(&self) -> Result<Vec<(String, String)>, KeyringError>`：返回 `(label, password)` 列表。
   - `save(&self, label, password)`：按 `label` 覆盖写入。
   - `remove(&self, label)`：幂等删除（不存在时返回 `Ok(())`）。
-- Windows 默认实现 `WindowsCredentialStore::new("zipp:pw:")`：
-  - 使用 `CRED_TYPE_GENERIC`、`CRED_PERSIST_LOCAL_MACHINE`、`UserName = "zipp"`、`TargetName = "zipp:pw:<label>"`、UTF-8 `CredentialBlob`。
+- Windows 默认实现 `WindowsCredentialStore::new("7ip:pw:")`：
+  - 使用 `CRED_TYPE_GENERIC`、`CRED_PERSIST_LOCAL_MACHINE`、`UserName = "7ip"`、`TargetName = "7ip:pw:<label>"`、UTF-8 `CredentialBlob`。
   - `ERROR_NOT_FOUND` 在枚举时返回空列表、删除时视为成功。
 - 测试/非 Windows 默认实现：`MemoryPasswordStore`（进程内 `Mutex<Vec<(String, String)>>`）。
 
@@ -134,10 +134,10 @@ code == OP_RES_WRONG_PASSWORD
 - `reveal_in_file_manager(path)`：文件用 `explorer.exe /select,<path>`，目录直接 `explorer.exe <path>`。
 - `move_to_recycle_bin(path)`：`SHFileOperationW(FO_DELETE, FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI)`；`pFrom` 必须以双 `\0` 结尾；路径不存在时幂等返回 `Ok(())`。
 - `register_context_menu(exe_path)` / `unregister_context_menu()`（HKCU 免管理员）：
-  - 压缩：`Software\Classes\*\shell\zipp.compress`、`Software\Classes\Directory\shell\zipp.compress` → `"<exe>" --compress "%1"`。
-  - 打开 / 智能解压：`Software\Classes\SystemFileAssociations\{ext}\shell\zipp.{open,smart_extract}` → `"<exe>" "%1"` / `"<exe>" smart-extract "%1"`。
+  - 压缩：`Software\Classes\*\shell\7ip.compress`、`Software\Classes\Directory\shell\7ip.compress` → `"<exe>" --compress "%1"`。
+  - 打开 / 智能解压：`Software\Classes\SystemFileAssociations\{ext}\shell\7ip.{open,smart_extract}` → `"<exe>" "%1"` / `"<exe>" smart-extract "%1"`。
 - `register_file_associations(exe_path)` / `unregister_file_associations()`：
-  - 创建 `Software\Classes\zipp.archive` 并在 `Software\Classes\{ext}\OpenWithProgids` 下非侵入写入空值 `"zipp.archive"`。
+  - 创建 `Software\Classes\7ip.archive` 并在 `Software\Classes\{ext}\OpenWithProgids` 下非侵入写入空值 `"7ip.archive"`。
 - 覆盖扩展名（11 个）：`.zip .7z .rar .tar .gz .tgz .xz .bz2 .zst .iso .wim`。
 
 ### 4.2 延迟 OLE `CF_HDROP` 拖出（`crates/zipp-os/src/drag_out.rs`）
@@ -145,7 +145,7 @@ code == OP_RES_WRONG_PASSWORD
   - 同步调用 `OleInitialize` → `DoDragDrop(DROPEFFECT_COPY)` → 释放 COM 对象 → 若本次初始化成功则 `OleUninitialize`。
   - **严格延迟解压**：只有目标窗口调用 `IDataObject::GetData(CF_HDROP, DVASPECT_CONTENT, TYMED_HGLOBAL)` 时才会执行 `materializer`（最多执行一次并缓存路径）；在窗口内拖动或按 Esc 取消产生**零磁盘写入**。
   - 返回 `Ok(true)` 当且仅当 `hr == DRAGDROP_S_DROP && effect != 0`。
-- `cleanup_stale_drag_temp(max_age_secs)`：清理 `%TEMP%\zipp-drag\` 下修改时间超过阈值的临时目录/文件。
+- `cleanup_stale_drag_temp(max_age_secs)`：清理 `%TEMP%\7ip-drag\` 下修改时间超过阈值的临时目录/文件。
 
 ---
 
@@ -157,13 +157,13 @@ code == OP_RES_WRONG_PASSWORD
   - `CLSID_ZIPP_EXPLORER_COMMAND` = `{8E5B2D41-7C3A-4F92-9A6E-1B0D5C8A2E47}`
   - 子命令 CanonicalName：`Root` (`...2D42`)、`Open` (`...2D43`)、`SmartExtract` (`...2D44`)、`Compress` (`...2D45`)
 - 行为契约：
-  - 根项 `zipp`：`GetFlags` 返回 `ECF_HASSUBCOMMANDS (1)`，`GetIcon` 返回 `<zipp-app.exe>,0`，`GetState` 恒为 `ECS_ENABLED (0)`。
+  - 根项 `7ip`：`GetFlags` 返回 `ECF_HASSUBCOMMANDS (1)`，`GetIcon` 返回 `<7ip-app.exe>,0`，`GetState` 恒为 `ECS_ENABLED (0)`。
   - `Open` / `SmartExtract`：仅在单选且扩展名属于 11 种归档扩展名时返回 `ECS_ENABLED (0)`，否则 `ECS_HIDDEN (2)`。
   - `Compress`：对任意文件/目录返回 `ECS_ENABLED (0)`。
-  - `Invoke`：通过 `CreateProcessW` 拉起同目录或父目录的 `zipp-app.exe`（参数分别 `<path>`、`smart-extract <path>`、`--compress <paths...>`）。
+  - `Invoke`：通过 `CreateProcessW` 拉起同目录或父目录的 `7ip-app.exe`（参数分别 `<path>`、`smart-extract <path>`、`--compress <paths...>`）。
 - Sparse Package 清单约束（`packaging/win11-context-menu/AppxManifest.xml`）：
-  - 包身份：`zipp.win11.contextmenu`（`Publisher="CN=zipp-dev"`，`ProcessorArchitecture="x64"`，`MinVersion="10.0.22000.0"`）。
-  - `desktop5:Verb Id` 必须满足 schema 正则 `([A-Za-z0-9]*)`，不得包含点号，当前固定为 **`ZippRoot`**。
+  - 包身份：`7ip.win11.contextmenu`（`Publisher="CN=7ip-dev"`，`ProcessorArchitecture="x64"`，`MinVersion="10.0.22000.0"`）。
+  - `Application Id` 必须以字母开头（当前 `SevenIp`），`desktop5:Verb Id` 必须满足 schema 正则 `([A-Za-z0-9]*)`（当前 `SevenIpRoot`）。
   - `<uap:VisualElements AppListEntry="none" ... />`；`<com:Extension>` 位于 `<desktop4:Extension>` 之前；`<rescap:Capability Name="unvirtualizedResources" />`。
 
 ---
@@ -171,23 +171,23 @@ code == OP_RES_WRONG_PASSWORD
 ## 6. `zipp-app` / `zipp-cli` 进程、消息与配置契约
 
 ### 6.1 双二进制与命令行契约
-- `zipp-app.exe`（Release 子系统 `windows`）：
+- `7ip-app.exe`（Release 子系统 `windows`）：
   - 无参数 → 打开欢迎页；`<existing_path>` 或 `--gui [path]` → 浏览窗口；`--compress <paths...>` → 压缩对话框。
   - 任意位置支持 `--theme light|dark|system`。
-  - 亦兼容 CLI 子命令（通过 `AttachConsole` 挂载父控制台，管道场景建议使用 `zipp-cli.exe`）。
-- `zipp-cli.exe`（子系统 `console`，标准 stdout/stderr，适合管道与脚本）：
+  - 亦兼容 CLI 子命令（通过 `AttachConsole` 挂载父控制台，管道场景建议使用 `7ip-cli.exe`）。
+- `7ip-cli.exe`（子系统 `console`，标准 stdout/stderr，适合管道与脚本）：
   - `formats`
   - `list <archive> [--password <pw>] [--encoding <label>]`
   - `extract <archive> <dest> [--smart] [--password <pw>] [--encoding <label>]`
   - `smart-extract <archive>`（解压到同级目录，冲突自动重命名并打开目录）
   - `mem <archive> <entry_id> [--max-bytes <n>] [--password <pw>]`（默认 `1048576`）
   - `create <output> <inputs...> [--level N] [--password pw] [--encrypt-headers] [--zip-enc aes256|zipcrypto] [--volume-bytes N] [--exclude-junk] [--exclude-dev] [--exclude pat]`
-  - `register-menu | unregister-menu | register-assoc | unregister-assoc`（始终优先注册同级 `zipp-app.exe`）
+  - `register-menu | unregister-menu | register-assoc | unregister-assoc`（始终优先注册同级 `7ip-app.exe`）
   - 退出码：`0` 成功，非 `0` 失败（错误信息输出至 stderr）。
 
 ### 6.2 持久化文件格式
 
-**`settings.tsv`**（路径：`%APPDATA%\zipp\settings.tsv` 或 `~/.config/zipp/settings.tsv`，`key=value` 行格式）：
+**`settings.tsv`**（路径：`%APPDATA%\7ip\settings.tsv` 或 `~/.config/7ip/settings.tsv`，`key=value` 行格式）：
 
 | 键 | 取值范围 / 默认 | 说明 |
 | :--- | :--- | :--- |
@@ -200,7 +200,7 @@ code == OP_RES_WRONG_PASSWORD
 | `recycle_source_after` | `0` \| `1`（默认 `0`） | 解压完成后将原包移入回收站 |
 | `last_extract_dir` | 路径字符串（默认空） | 上次解压目标目录 |
 
-**`presets.tsv`**（`%APPDATA%\zipp\presets.tsv`，制表符分隔，9 列，`#` 开头为注释）：
+**`presets.tsv`**（`%APPDATA%\7ip\presets.tsv`，制表符分隔，9 列，`#` 开头为注释）：
 ```text
 id	label	format	level	encrypt_headers	zip_encryption	volume_bytes	exclude_junk	exclude_dev
 ```

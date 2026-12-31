@@ -16,7 +16,7 @@ pub enum KeyringError {
 /// # Contracts
 /// - `save` overwrites any existing entry with the same `label`.
 /// - `remove` is idempotent and returns `Ok(())` when `label` does not exist.
-/// - On Windows, [`default_password_store`] uses Windows Credential Manager with prefix `"zipp:pw:"`.
+/// - On Windows, [`default_password_store`] uses Windows Credential Manager with prefix `"7ip:pw:"`.
 pub trait PasswordStore: Send + Sync {
     /// Return deduplicated passwords suitable for automatic candidate probing.
     fn list(&self) -> Result<Vec<String>, KeyringError>;
@@ -66,7 +66,7 @@ pub use windows_store::WindowsCredentialStore;
 pub fn default_password_store() -> Box<dyn PasswordStore> {
     #[cfg(windows)]
     {
-        Box::new(WindowsCredentialStore::new("zipp:pw:"))
+        Box::new(WindowsCredentialStore::new("7ip:pw:"))
     }
     #[cfg(not(windows))]
     {

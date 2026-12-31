@@ -66,11 +66,11 @@ impl AppSettings {
         #[cfg(windows)]
         {
             if let Ok(appdata) = std::env::var("APPDATA") {
-                return PathBuf::from(appdata).join("zipp").join("settings.tsv");
+                return PathBuf::from(appdata).join("7ip").join("settings.tsv");
             }
         }
         if let Ok(home) = std::env::var("HOME") {
-            return PathBuf::from(home).join(".config").join("zipp").join("settings.tsv");
+            return PathBuf::from(home).join(".config").join("7ip").join("settings.tsv");
         }
         PathBuf::from("settings.tsv")
     }

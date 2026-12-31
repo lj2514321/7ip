@@ -47,7 +47,7 @@ pub struct Guid {
     pub data4: [u8; 8],
 }
 
-/// Exclusive CLSID for `zipp` Win11 Explorer Command handler.
+/// Exclusive CLSID for `7ip` Win11 Explorer Command handler.
 pub const CLSID_ZIPP_EXPLORER_COMMAND: Guid = Guid {
     data1: 0x8E5B_2D41,
     data2: 0x7C3A,
@@ -177,12 +177,12 @@ fn find_zipp_exe() -> PathBuf {
         if len > 0 {
             let dll_path = PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
             if let Some(dir) = dll_path.parent() {
-                let candidate = dir.join("zipp-app.exe");
+                let candidate = dir.join("7ip-app.exe");
                 if candidate.is_file() {
                     return candidate;
                 }
                 if let Some(parent) = dir.parent() {
-                    let candidate2 = parent.join("zipp-app.exe");
+                    let candidate2 = parent.join("7ip-app.exe");
                     if candidate2.is_file() {
                         return candidate2;
                     }
@@ -190,7 +190,7 @@ fn find_zipp_exe() -> PathBuf {
             }
         }
     }
-    PathBuf::from("zipp-app.exe")
+    PathBuf::from("7ip-app.exe")
 }
 
 fn spawn_zipp(args: &[String]) {
@@ -452,10 +452,10 @@ unsafe extern "system" fn cmd_get_title(
     }
     let me = &*(this.cast::<ExplorerCommandObj>());
     let title = match me.kind {
-        CommandKind::Root => "zipp",
-        CommandKind::Open => "用 zipp 打开",
+        CommandKind::Root => "7ip",
+        CommandKind::Open => "用 7ip 打开",
         CommandKind::SmartExtract => "智能解压到此处",
-        CommandKind::Compress => "用 zipp 压缩…",
+        CommandKind::Compress => "用 7ip 压缩…",
     };
     let ptr = alloc_cotask_utf16(title);
     if ptr.is_null() {
@@ -493,8 +493,8 @@ unsafe extern "system" fn cmd_get_tool_tip(
     }
     let me = &*(this.cast::<ExplorerCommandObj>());
     let tip = match me.kind {
-        CommandKind::Root => "使用 zipp 解压或压缩",
-        CommandKind::Open => "在 zipp 中浏览压缩包",
+        CommandKind::Root => "使用 7ip 解压或压缩",
+        CommandKind::Open => "在 7ip 中浏览压缩包",
         CommandKind::SmartExtract => "自动防套娃并解压到当前目录",
         CommandKind::Compress => "使用预设创建压缩包",
     };

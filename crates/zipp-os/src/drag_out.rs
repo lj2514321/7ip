@@ -7,9 +7,9 @@ use std::path::PathBuf;
 
 use crate::OsError;
 
-/// Clean up expired `%TEMP%\zipp-drag\*` folders from previous drag-out operations.
+/// Clean up expired `%TEMP%\7ip-drag\*` folders from previous drag-out operations.
 pub fn cleanup_stale_drag_temp(max_age_secs: u64) {
-    let root = std::env::temp_dir().join("zipp-drag");
+    let root = std::env::temp_dir().join("7ip-drag");
     let Ok(read_dir) = std::fs::read_dir(&root) else {
         return;
     };

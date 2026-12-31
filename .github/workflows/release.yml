@@ -61,7 +61,7 @@ jobs:
               throw "Could not determine version from Cargo.toml"
             }
           }
-          $archive = "zipp-$tag-windows-x64.zip"
+          $archive = "7ip-$tag-windows-x64.zip"
           Write-Host "Release tag: $tag | Archive: $archive"
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "archive=$archive" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
@@ -75,11 +75,11 @@ jobs:
         run: |
           powershell -ExecutionPolicy Bypass -File .\scripts\build_dist.ps1 -SevenZipDll "$env:ZIPP_7Z_DLL"
 
-      - name: Smoke test dist/zipp-cli.exe and package ZIP
+      - name: Smoke test dist/7ip-cli.exe and package ZIP
         run: |
           $required = @(
-            "dist\zipp-app.exe",
-            "dist\zipp-cli.exe",
+            "dist\7ip-app.exe",
+            "dist\7ip-cli.exe",
             "dist\zipp_shell_ext.dll",
             "dist\lib\7z.dll",
             "dist\AppxManifest.xml",
@@ -88,8 +88,8 @@ jobs:
           foreach ($f in $required) {
             if (-not (Test-Path $f)) { throw "Missing required release file: $f" }
           }
-          $fmtOut = .\dist\zipp-cli.exe formats
-          if ($LASTEXITCODE -ne 0) { throw "zipp-cli.exe formats failed with exit $LASTEXITCODE" }
+          $fmtOut = .\dist\7ip-cli.exe formats
+          if ($LASTEXITCODE -ne 0) { throw "7ip-cli.exe formats failed with exit $LASTEXITCODE" }
           $fmtOut | Select-Object -First 10
 
           $outDir = Join-Path $PWD "release-out"
@@ -105,7 +105,7 @@ jobs:
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zipp-${{ steps.meta.outputs.tag }}-windows-x64
+          name: 7ip-${{ steps.meta.outputs.tag }}-windows-x64
           path: release-out/*
           if-no-files-found: error
 
@@ -113,7 +113,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: "zipp ${{ steps.meta.outputs.tag }}"
+          name: "7ip ${{ steps.meta.outputs.tag }}"
           generate_release_notes: true
           make_latest: true
           files: release-out/*

@@ -1,8 +1,8 @@
 ---
-description: zipp 仓库开发、7z.dll 26.01 集成与 Win11 打包安全护栏
+description: 7ip 仓库开发、7z.dll 26.01 集成与 Win11 打包安全护栏
 ---
 
-# zipp Workspace Rules
+# 7ip Workspace Rules
 
 ## 1. 构建与测试环境
 - 执行 Cargo 命令前需将 `$env:USERPROFILE\.cargo\bin` 置于 `PATH` 首位。
@@ -17,6 +17,6 @@ description: zipp 仓库开发、7z.dll 26.01 集成与 Win11 打包安全护栏
 - `7z.dll` COM 对象严格线程亲和，必须固定在创建它的单一工作线程中使用与释放。
 
 ## 3. 双二进制、UI 与系统集成约束
-- 保持 `zipp-app`（`WINDOWS_GUI`）与 `zipp-cli`（`CONSOLE`）双入口分离，避免 PowerShell 管道触发 `os error 232`。
-- `packaging/win11-context-menu/AppxManifest.xml` 中 `desktop5:Verb Id` 必须满足正则 `([A-Za-z0-9]*)`（禁用 `.`，保持 `ZippRoot`），`<com:Extension>` 必须位于 `<desktop4:Extension>` 之前；`zipp-shell-ext/exports.def` 保留 `PRIVATE` 以消除 `LNK4104`。
-- **系统安全**：未经用户明确要求，不要结束 `explorer.exe` 或卸载已注册的 `zipp.win11.contextmenu` Sparse Package；仅修改文档或注释时不要重跑 `--release` 覆盖 `dist/`。
+- 保持 `7ip-app`（`WINDOWS_GUI`）与 `7ip-cli`（`CONSOLE`）双入口分离，避免 PowerShell 管道触发 `os error 232`（内部 Cargo crate 名仍保持 `zipp-*`）。
+- `packaging/win11-context-menu/AppxManifest.xml` 中 `Application Id` 必须字母开头（`SevenIp`），`desktop5:Verb Id` 必须满足正则 `([A-Za-z0-9]*)`（禁用 `.`，保持 `SevenIpRoot`），`<com:Extension>` 必须位于 `<desktop4:Extension>` 之前；`zipp-shell-ext/exports.def` 保留 `PRIVATE` 以消除 `LNK4104`。
+- **系统安全**：未经用户明确要求，不要结束 `explorer.exe` 或卸载本机已注册的 Sparse Package（`zipp.win11.contextmenu` / `7ip.win11.contextmenu`）；仅修改文档或注释时不要重跑 `--release` 覆盖 `dist/`。

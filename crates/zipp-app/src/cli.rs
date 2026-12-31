@@ -36,18 +36,18 @@ pub fn handle_os_command(cmd: &str) -> Result<bool> {
     }
 }
 
-/// Prefer registering sibling `zipp-app.exe` even when invoked from `zipp-cli.exe`.
+/// Prefer registering sibling `7ip-app.exe` even when invoked from `7ip-cli.exe`.
 fn sibling_gui_exe() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            let gui = dir.join("zipp-app.exe");
+            let gui = dir.join("7ip-app.exe");
             if gui.is_file() {
                 return gui;
             }
         }
         return exe;
     }
-    PathBuf::from("zipp-app.exe")
+    PathBuf::from("7ip-app.exe")
 }
 
 pub fn run_cli(args: &[String]) -> Result<()> {
@@ -60,7 +60,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
     }
 
     let engine = SevenZipEngine::load_default()?;
-    eprintln!("[zipp] loaded 7z.dll: {}", engine.dll_path().display());
+    eprintln!("[7ip] loaded 7z.dll: {}", engine.dll_path().display());
 
     match args[0].as_str() {
         "smart-extract" => {
@@ -223,7 +223,7 @@ pub fn run_cli(args: &[String]) -> Result<()> {
         }
         "create" => {
             if args.len() < 3 {
-                bail!("usage: zipp-cli create <output> <inputs...> [--level N] [--password pw] [--encrypt-headers] [--zip-enc aes256|zipcrypto] [--volume-bytes N] [--exclude-junk] [--exclude-dev] [--exclude pat]");
+                bail!("usage: 7ip-cli create <output> <inputs...> [--level N] [--password pw] [--encrypt-headers] [--zip-enc aes256|zipcrypto] [--volume-bytes N] [--exclude-junk] [--exclude-dev] [--exclude pat]");
             }
             let output_path = PathBuf::from(&args[1]);
             let format = match output_path
@@ -303,15 +303,15 @@ pub fn run_cli(args: &[String]) -> Result<()> {
 }
 
 pub fn print_usage() {
-    println!("zipp-cli usage:");
-    println!("  zipp-cli formats");
-    println!("  zipp-cli list <archive> [--password <pw>] [--encoding <label>]");
-    println!("  zipp-cli extract <archive> <dest> [--smart] [--password <pw>] [--encoding <label>]");
-    println!("  zipp-cli smart-extract <archive>");
-    println!("  zipp-cli mem <archive> <entry_id> [--max-bytes <n>] [--password <pw>]");
-    println!("  zipp-cli create <output> <inputs...> [--level N] [--password pw] [--encrypt-headers] [--zip-enc aes256|zipcrypto] [--volume-bytes N] [--exclude-junk] [--exclude-dev] [--exclude pat]");
-    println!("  zipp-cli register-menu | unregister-menu");
-    println!("  zipp-cli register-assoc | unregister-assoc");
+    println!("7ip-cli usage:");
+    println!("  7ip-cli formats");
+    println!("  7ip-cli list <archive> [--password <pw>] [--encoding <label>]");
+    println!("  7ip-cli extract <archive> <dest> [--smart] [--password <pw>] [--encoding <label>]");
+    println!("  7ip-cli smart-extract <archive>");
+    println!("  7ip-cli mem <archive> <entry_id> [--max-bytes <n>] [--password <pw>]");
+    println!("  7ip-cli create <output> <inputs...> [--level N] [--password pw] [--encrypt-headers] [--zip-enc aes256|zipcrypto] [--volume-bytes N] [--exclude-junk] [--exclude-dev] [--exclude pat]");
+    println!("  7ip-cli register-menu | unregister-menu");
+    println!("  7ip-cli register-assoc | unregister-assoc");
 }
 
 fn find_flag(args: &[String], name: &str) -> Option<String> {

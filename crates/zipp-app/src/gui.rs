@@ -59,11 +59,11 @@ fn default_custom_presets_path() -> PathBuf {
     #[cfg(windows)]
     {
         if let Ok(appdata) = std::env::var("APPDATA") {
-            return PathBuf::from(appdata).join("zipp").join("presets.tsv");
+            return PathBuf::from(appdata).join("7ip").join("presets.tsv");
         }
     }
     if let Ok(home) = std::env::var("HOME") {
-        return PathBuf::from(home).join(".config").join("zipp").join("presets.tsv");
+        return PathBuf::from(home).join(".config").join("7ip").join("presets.tsv");
     }
     PathBuf::from("presets.tsv")
 }
@@ -1230,7 +1230,7 @@ fn handle_worker_event(ui: &MainWindow, state: &Rc<RefCell<AppState>>, ev: Worke
                 _ => "—".to_string(),
             };
 
-            ui.set_window_title(SharedString::from(format!("{archive_name} — zipp")));
+            ui.set_window_title(SharedString::from(format!("{archive_name} — 7ip")));
             ui.set_has_archive(true);
             ui.set_archive_path(SharedString::from(info.path.display().to_string()));
             ui.set_archive_name(SharedString::from(archive_name.as_str()));
