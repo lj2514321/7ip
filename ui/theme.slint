@@ -1,0 +1,252 @@
+export global Theme {
+    in-out property <bool> dark: false;
+
+    // Light: crisp modern Fluent | Dark: Win11 neutral charcoal (#181A1F / #202328 / #30343B)
+    out property <color> bg: dark ? #1C1D21 : #F6F7F9;
+    out property <color> surface: dark ? #23252B : #FFFFFF;
+    out property <color> surface-alt: dark ? #2A2D35 : #EEF0F4;
+    out property <color> surface-zebra: dark ? #202227 : #FAFBFD;
+    out property <color> surface-hover: dark ? #FFFFFF14 : #0F172A0D;
+    out property <color> surface-pressed: dark ? #FFFFFF22 : #0F172A18;
+    out property <color> surface-selected: dark ? #1E3A5F : #DBEAFE;
+    out property <color> border: dark ? #31343C : #E3E6EC;
+    out property <color> border-strong: dark ? #454A55 : #CBD2DC;
+
+    out property <color> text-primary: dark ? #F1F5F9 : #111827;
+    out property <color> text-secondary: dark ? #AEB6C4 : #4B5563;
+    out property <color> text-muted: dark ? #6E7686 : #9AA3B2;
+
+    out property <color> accent: dark ? #4F8EF7 : #2563EB;
+    out property <color> accent-hover: dark ? #6AA2FA : #1D4ED8;
+    out property <color> accent-pressed: dark ? #3B76E0 : #1E40AF;
+    out property <color> accent-soft: dark ? #1D2E47 : #EFF6FF;
+
+    out property <color> folder-icon: dark ? #FBBF24 : #D97706;
+    out property <color> image-icon: dark ? #60A5FA : #2563EB;
+    out property <color> archive-icon: dark ? #A78BFA : #7C3AED;
+
+    out property <color> warning: dark ? #FBBF24 : #B45309;
+    out property <color> warning-bg: dark ? #3A2E14 : #FEF3C7;
+
+    out property <color> danger: dark ? #F87171 : #DC2626;
+    out property <color> danger-bg: dark ? #3E1D1F : #FEE2E2;
+
+    out property <color> success: dark ? #4ADE80 : #15803D;
+    out property <color> success-bg: dark ? #163322 : #DCFCE7;
+
+    out property <color> scrim: dark ? #00000088 : #0F172A55;
+    out property <color> menu-shadow: dark ? #00000077 : #0F172A26;
+
+    out property <length> radius-sm: 6px;
+    out property <length> radius-md: 8px;
+    out property <length> radius-lg: 12px;
+}
+
+export component ToolbarButton inherits Rectangle {
+    in property <string> label: "";
+    in property <image> icon-source;
+    in property <bool> has-icon: false;
+    in property <bool> primary: false;
+    in property <bool> active: false;
+    in property <bool> ghost: false;
+    in property <bool> enabled: true;
+    in property <color> icon-tint: transparent;
+    callback clicked();
+
+    height: 30px;
+    min-width: label == "" ? 30px : 48px;
+    border-radius: Theme.radius-sm;
+    border-width: (primary && enabled) || ghost ? 0px : (active ? 1px : 1px);
+    border-color: ghost ? transparent
+        : active ? Theme.accent
+        : (touch.has-hover && enabled ? Theme.border-strong : Theme.border);
+    background: (primary && enabled)
+        ? (touch.pressed ? Theme.accent-pressed : touch.has-hover ? Theme.accent-hover : Theme.accent)
+        : ghost
+            ? (active ? Theme.accent-soft
+                : !enabled ? transparent
+                : (touch.pressed ? Theme.surface-pressed : touch.has-hover ? Theme.surface-hover : transparent))
+            : (!enabled ? Theme.surface-alt
+                : active ? Theme.accent-soft
+                : (touch.pressed ? Theme.border : touch.has-hover ? Theme.surface-alt : Theme.surface));
+
+    animate background { duration: 100ms; }
+
+    property <color> fg: !enabled ? Theme.text-muted
+        : (primary && enabled) ? #FFFFFF
+        : active ? Theme.accent
+        : Theme.text-primary;
+
+    HorizontalLayout {
+        padding-left: label == "" ? 7px : 10px;
+        padding-right: label == "" ? 7px : 10px;
+        spacing: 6px;
+        alignment: center;
+
+        if has-icon : VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.icon-source;
+                width: 15px;
+                height: 15px;
+                colorize: root.icon-tint != transparent && root.enabled && !root.primary ? root.icon-tint : root.fg;
+            }
+        }
+        if label != "" : Text {
+            text: label;
+            font-size: 12px;
+            font-weight: primary ? 600 : 500;
+            color: root.fg;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <color> bg: Theme.surface-alt;
+    in property <color> fg: Theme.text-secondary;
+    in property <bool> clickable: false;
+    callback clicked();
+
+    height: 20px;
+    border-radius: 4px;
+    background: clickable && touch.has-hover ? Theme.border : bg;
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        alignment: center;
+        Text {
+            text: root.text;
+            font-size: 11px;
+            font-weight: 600;
+            color: fg;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.clickable;
+        mouse-cursor: root.clickable ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MenuItem inherits Rectangle {
+    in property <string> label;
+    in property <string> shortcut: "";
+    in property <image> icon-source;
+    in property <bool> has-icon: false;
+    in property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 30px;
+    border-radius: 5px;
+    background: !enabled ? transparent : (touch.has-hover ? Theme.surface-hover : transparent);
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        alignment: start;
+
+        VerticalLayout {
+            alignment: center;
+            width: 14px;
+            if has-icon : Image {
+                source: root.icon-source;
+                width: 14px;
+                height: 14px;
+                colorize: checked ? Theme.accent : (!enabled ? Theme.text-muted : Theme.text-secondary);
+            }
+            if !has-icon && checked : Image {
+                source: @image-url("icons/check.svg");
+                width: 12px;
+                height: 12px;
+                colorize: Theme.accent;
+            }
+        }
+        Text {
+            text: label;
+            font-size: 12px;
+            font-weight: checked ? 600 : 400;
+            color: checked ? Theme.accent : (!enabled ? Theme.text-muted : Theme.text-primary);
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if shortcut != "" : Text {
+            text: shortcut;
+            font-size: 11px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component ZippCheckBox inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked: false;
+    callback toggled();
+
+    height: 24px;
+    background: transparent;
+
+    HorizontalLayout {
+        spacing: 7px;
+        alignment: start;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 4px;
+                border-width: root.checked ? 0px : 1.5px;
+                border-color: cb-touch.has-hover ? Theme.accent : Theme.border-strong;
+                background: root.checked
+                    ? (cb-touch.pressed ? Theme.accent-pressed : cb-touch.has-hover ? Theme.accent-hover : Theme.accent)
+                    : (cb-touch.has-hover ? Theme.surface-alt : transparent);
+
+                animate background { duration: 100ms; }
+
+                if root.checked : Image {
+                    source: @image-url("icons/check.svg");
+                    width: 11px;
+                    height: 11px;
+                    x: 2.5px;
+                    y: 2.5px;
+                    colorize: #FFFFFF;
+                }
+            }
+        }
+
+        Text {
+            text: root.text;
+            font-size: 12px;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+    }
+
+    cb-touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled();
+        }
+    }
+}

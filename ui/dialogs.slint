@@ -1,0 +1,812 @@
+import { ComboBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { Theme, ToolbarButton, Badge, ZippCheckBox } from "theme.slint";
+
+export component PasswordDialog inherits Rectangle {
+    in property <string> archive-name;
+    in property <string> stage-label;
+    in property <string> error-message;
+    in-out property <string> password-value;
+    in-out property <bool> remember: true;
+    in-out property <bool> show-password: false;
+    callback submit(string, bool);
+    callback cancel();
+
+    background: Theme.scrim;
+
+    TouchArea {
+        // Swallow clicks behind modal card.
+    }
+
+    Rectangle {
+        width: 420px;
+        height: error-message == "" ? 228px : 268px;
+        border-radius: Theme.radius-lg;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.menu-shadow;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text {
+                    text: "需要密码";
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                }
+                Badge {
+                    text: stage-label;
+                    bg: Theme.warning-bg;
+                    fg: Theme.warning;
+                }
+            }
+
+            Text {
+                text: "压缩包 \"" + archive-name + "\" 已加密，请输入密码继续。";
+                font-size: 12px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+
+            if error-message != "" : Rectangle {
+                background: Theme.danger-bg;
+                border-radius: Theme.radius-sm;
+                HorizontalLayout {
+                    padding: 8px;
+                    Text {
+                        text: error-message;
+                        font-size: 12px;
+                        color: Theme.danger;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            LineEdit {
+                height: 34px;
+                text <=> password-value;
+                placeholder-text: "输入解压密码…";
+                input-type: show-password ? InputType.text : InputType.password;
+                accepted(val) => { root.submit(val, root.remember); }
+            }
+
+            HorizontalLayout {
+                alignment: space-between;
+                ZippCheckBox {
+                    text: "记住到系统凭证库";
+                    checked <=> remember;
+                }
+                ZippCheckBox {
+                    text: "显示密码";
+                    checked <=> show-password;
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                ToolbarButton {
+                    label: "取消";
+                    clicked => { root.cancel(); }
+                }
+                ToolbarButton {
+                    label: "确定";
+                    primary: true;
+                    clicked => { root.submit(root.password-value, root.remember); }
+                }
+            }
+        }
+    }
+}
+
+export component ProgressDialog inherits Rectangle {
+    in property <string> title: "正在解压…";
+    in property <string> current-entry: "";
+    in property <float> progress: 0.0;
+    in property <string> bytes-label: "";
+    in property <bool> cancelling: false;
+    callback cancel();
+
+    background: Theme.scrim;
+
+    TouchArea {}
+
+    Rectangle {
+        width: 440px;
+        height: 184px;
+        border-radius: Theme.radius-lg;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.menu-shadow;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: cancelling ? "正在取消…" : title;
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+                Text {
+                    text: Math.round(progress * 100) + "%";
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.accent;
+                }
+            }
+
+            Text {
+                text: current-entry == "" ? "准备中…" : current-entry;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+
+            Rectangle {
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.surface-alt;
+                clip: true;
+
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    height: parent.height;
+                    width: parent.width * Math.max(0.0, Math.min(1.0, progress));
+                    border-radius: 4px;
+                    background: Theme.accent;
+                    animate width { duration: 80ms; }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: bytes-label;
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                }
+                ToolbarButton {
+                    label: cancelling ? "取消中…" : "取消";
+                    enabled: !cancelling;
+                    clicked => { root.cancel(); }
+                }
+            }
+        }
+    }
+}
+
+export component ConflictDialog inherits Rectangle {
+    in property <string> file-path;
+    in property <string> existing-size;
+    in property <string> existing-mtime;
+    in property <string> incoming-size;
+    in property <string> incoming-mtime;
+    in-out property <bool> apply-to-all: false;
+    callback decide(string, bool); // "overwrite" | "older" | "skip" | "rename" | "cancel"
+
+    background: Theme.scrim;
+
+    TouchArea {}
+
+    Rectangle {
+        width: 500px;
+        height: 292px;
+        border-radius: Theme.radius-lg;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.menu-shadow;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            Text {
+                text: "目标位置已存在同名文件";
+                font-size: 16px;
+                font-weight: 700;
+                color: Theme.text-primary;
+            }
+
+            Text {
+                text: file-path;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: Theme.radius-md;
+                    background: Theme.surface-alt;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 4px;
+                        Text { text: "目标已有文件"; font-size: 11px; font-weight: 600; color: Theme.text-muted; }
+                        Text { text: "大小: " + existing-size; font-size: 12px; color: Theme.text-primary; }
+                        Text { text: "修改: " + existing-mtime; font-size: 12px; color: Theme.text-secondary; }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: Theme.radius-md;
+                    background: Theme.accent-soft;
+                    border-width: 1px;
+                    border-color: #BFDBFE;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 4px;
+                        Text { text: "压缩包内文件"; font-size: 11px; font-weight: 600; color: Theme.accent; }
+                        Text { text: "大小: " + incoming-size; font-size: 12px; color: Theme.text-primary; }
+                        Text { text: "修改: " + incoming-mtime; font-size: 12px; color: Theme.text-secondary; }
+                    }
+                }
+            }
+
+            ZippCheckBox {
+                text: "对后续所有同名冲突应用此选择";
+                checked <=> apply-to-all;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                ToolbarButton {
+                    label: "取消任务";
+                    clicked => { root.decide("cancel", false); }
+                }
+                ToolbarButton {
+                    label: "跳过";
+                    clicked => { root.decide("skip", root.apply-to-all); }
+                }
+                ToolbarButton {
+                    label: "自动重命名";
+                    clicked => { root.decide("rename", root.apply-to-all); }
+                }
+                ToolbarButton {
+                    label: "仅覆盖更旧";
+                    clicked => { root.decide("older", root.apply-to-all); }
+                }
+                ToolbarButton {
+                    label: "覆盖";
+                    primary: true;
+                    clicked => { root.decide("overwrite", root.apply-to-all); }
+                }
+            }
+        }
+    }
+}
+
+export component DangerDialog inherits Rectangle {
+    in property <string> entry-path;
+    in property <string> warning-text;
+    callback confirm();
+    callback cancel();
+
+    background: Theme.scrim;
+
+    TouchArea {}
+
+    Rectangle {
+        width: 440px;
+        height: 220px;
+        border-radius: Theme.radius-lg;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: #FECACA;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.menu-shadow;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Badge {
+                    text: "安全提醒";
+                    bg: Theme.danger-bg;
+                    fg: Theme.danger;
+                }
+                Text {
+                    text: "潜在风险文件";
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                }
+            }
+
+            Text {
+                text: entry-path;
+                font-size: 12px;
+                font-weight: 600;
+                color: Theme.text-primary;
+                overflow: elide;
+            }
+
+            Text {
+                text: warning-text;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                ToolbarButton {
+                    label: "取消（推荐）";
+                    primary: true;
+                    clicked => { root.cancel(); }
+                }
+                ToolbarButton {
+                    label: "仍然临时打开";
+                    clicked => { root.confirm(); }
+                }
+            }
+        }
+    }
+}
+
+export component CompressDialog inherits Rectangle {
+    in property <[string]> preset-labels: [];
+    in-out property <int> preset-index: 0;
+    in property <string> source-summary: "未选择文件";
+    in property <string> filter-summary: "";
+    in-out property <string> output-path: "";
+    in-out property <string> password-value: "";
+    in-out property <bool> show-password: false;
+    in-out property <int> volume-index: 0; // 0=不分卷, 1=10MB, 2=50MB, 3=100MB, 4=500MB, 5=1GB, 6=4GB
+    in-out property <bool> show-advanced: false;
+    in-out property <int> format-index: 0; // 0=ZIP, 1=7z, 2=TAR
+    in-out property <int> level-index: 3;  // 0..5 -> 0,1,3,5,7,9
+    in-out property <bool> encrypt-headers: true;
+    in-out property <int> zip-enc-index: 0; // 0=AES-256, 1=ZipCrypto
+    in-out property <bool> exclude-junk: true;
+    in-out property <bool> exclude-dev: false;
+    in-out property <string> custom-excludes: "";
+    in-out property <string> custom-preset-name: "";
+
+    callback add-files-clicked();
+    callback add-folder-clicked();
+    callback clear-sources-clicked();
+    callback browse-output-clicked();
+    callback preset-changed(int);
+    callback format-changed(int);
+    callback filter-changed();
+    callback save-preset-clicked(string);
+    callback submit();
+    callback cancel();
+
+    background: Theme.scrim;
+
+    TouchArea {}
+
+    Rectangle {
+        width: 560px;
+        height: show-advanced ? 560px : 356px;
+        border-radius: Theme.radius-lg;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.menu-shadow;
+
+        animate height { duration: 120ms; }
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: "新建压缩包";
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+                if filter-summary != "" : Badge {
+                    text: filter-summary;
+                    bg: Theme.accent-soft;
+                    fg: Theme.accent;
+                }
+            }
+
+            // Source picker
+            Rectangle {
+                border-radius: Theme.radius-md;
+                background: Theme.surface-alt;
+                border-width: 1px;
+                border-color: Theme.border;
+                HorizontalLayout {
+                    padding: 10px;
+                    spacing: 8px;
+                    Text {
+                        text: source-summary;
+                        font-size: 12px;
+                        color: Theme.text-primary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    ToolbarButton { label: "加文件"; clicked => { root.add-files-clicked(); } }
+                    ToolbarButton { label: "加文件夹"; clicked => { root.add-folder-clicked(); } }
+                    ToolbarButton { label: "清空"; clicked => { root.clear-sources-clicked(); } }
+                }
+            }
+
+            // Preset selector
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: "预设:"; width: 58px; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+                ComboBox {
+                    horizontal-stretch: 1;
+                    height: 32px;
+                    model: root.preset-labels;
+                    current-index <=> root.preset-index;
+                    selected(_v) => { root.preset-changed(root.preset-index); }
+                }
+                Text { text: "分卷:"; width: 42px; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; horizontal-alignment: right; }
+                ComboBox {
+                    width: 112px;
+                    height: 32px;
+                    model: ["不分卷", "10 MB", "50 MB", "100 MB", "500 MB", "1 GB", "4 GB"];
+                    current-index <=> root.volume-index;
+                }
+            }
+
+            // Output path
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: "输出到:"; width: 58px; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+                LineEdit {
+                    horizontal-stretch: 1;
+                    height: 32px;
+                    text <=> root.output-path;
+                    placeholder-text: "选择压缩包保存路径…";
+                }
+                ToolbarButton { label: "浏览…"; clicked => { root.browse-output-clicked(); } }
+            }
+
+            // Password
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: "密码:"; width: 58px; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+                LineEdit {
+                    horizontal-stretch: 1;
+                    height: 32px;
+                    enabled: root.format-index != 2;
+                    text <=> root.password-value;
+                    placeholder-text: root.format-index == 2 ? "TAR 格式不支持加密" : "留空则不加密…";
+                    input-type: show-password ? InputType.text : InputType.password;
+                }
+                ZippCheckBox { text: "显示"; checked <=> root.show-password; }
+            }
+
+            // ZIP privacy hint when password is entered
+            if root.format-index == 0 && root.password-value != "" : Rectangle {
+                background: Theme.warning-bg;
+                border-radius: Theme.radius-sm;
+                HorizontalLayout {
+                    padding: 7px;
+                    Text {
+                        text: "提示：ZIP 格式无法隐藏文件名；若需加密文件名，请切换为 7z 格式。";
+                        font-size: 11px;
+                        color: Theme.warning;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            // Advanced toggle
+            HorizontalLayout {
+                alignment: start;
+                ToolbarButton {
+                    has-icon: true;
+                    icon-source: show-advanced ? @image-url("icons/minus.svg") : @image-url("icons/plus.svg");
+                    label: show-advanced ? "收起高级选项" : "展开高级选项（算法/加密/过滤/自定义预设）";
+                    active: show-advanced;
+                    clicked => { root.show-advanced = !root.show-advanced; }
+                }
+            }
+
+            if show-advanced : ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 8px;
+                    padding-right: 4px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "格式:"; width: 58px; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+                        ComboBox {
+                            width: 110px;
+                            height: 30px;
+                            model: ["ZIP", "7z", "TAR"];
+                            current-index <=> root.format-index;
+                            selected(_v) => { root.format-changed(root.format-index); }
+                        }
+                        Text { text: "等级:"; width: 42px; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; horizontal-alignment: right; }
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            height: 30px;
+                            model: ["0 仅存储", "1 极速", "3 快速", "5 标准", "7 较强", "9 极限"];
+                            current-index <=> root.level-index;
+                        }
+                    }
+
+                    if root.format-index == 1 : ZippCheckBox {
+                        text: "加密文件名（Header Encryption，推荐开启）";
+                        checked <=> root.encrypt-headers;
+                    }
+
+                    if root.format-index == 0 : HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "ZIP加密:"; width: 58px; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+                        ComboBox {
+                            width: 180px;
+                            height: 30px;
+                            model: ["AES-256（安全推荐）", "ZipCrypto（兼容老系统）"];
+                            current-index <=> root.zip-enc-index;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 16px;
+                        ZippCheckBox {
+                            text: "排除系统垃圾 (Thumbs.db 等)";
+                            checked <=> root.exclude-junk;
+                            toggled => { root.filter-changed(); }
+                        }
+                        ZippCheckBox {
+                            text: "排除构建目录 (.git / target 等)";
+                            checked <=> root.exclude-dev;
+                            toggled => { root.filter-changed(); }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "排除规则:"; width: 58px; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 30px;
+                            text <=> root.custom-excludes;
+                            placeholder-text: "逗号分隔通配符，如 *.log, *.bak, dist";
+                            edited(_t) => { root.filter-changed(); }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "存预设:"; width: 58px; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            height: 30px;
+                            text <=> root.custom-preset-name;
+                            placeholder-text: "输入预设名称（如「源码干净备份」）";
+                        }
+                        ToolbarButton {
+                            label: "另存预设";
+                            enabled: root.custom-preset-name != "";
+                            clicked => { root.save-preset-clicked(root.custom-preset-name); }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { vertical-stretch: show-advanced ? 0 : 1; }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                ToolbarButton { label: "取消"; clicked => { root.cancel(); } }
+                ToolbarButton {
+                    label: "开始压缩";
+                    primary: true;
+                    enabled: root.output-path != "";
+                    clicked => { root.submit(); }
+                }
+            }
+        }
+    }
+}
+
+export component CleanupDialog inherits Rectangle {
+    in property <string> reason-text;
+    in property <int> item-count: 0;
+    callback cleanup-now();
+    callback keep-files();
+
+    background: Theme.scrim;
+
+    TouchArea {}
+
+    Rectangle {
+        width: 440px;
+        height: 206px;
+        border-radius: Theme.radius-lg;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.menu-shadow;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            Text {
+                text: "清理未完成的解压文件？";
+                font-size: 16px;
+                font-weight: 700;
+                color: Theme.text-primary;
+            }
+
+            Text {
+                text: reason-text + "\n本次已新建 " + item-count + " 个文件/目录（不会影响目标目录原有的文件）。";
+                font-size: 12px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+
+            Rectangle { vertical-stretch: 1; }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                ToolbarButton { label: "保留已解压文件"; clicked => { root.keep-files(); } }
+                ToolbarButton { label: "清理半成品"; primary: true; clicked => { root.cleanup-now(); } }
+            }
+        }
+    }
+}
+
+export component PasswordBookDialog inherits Rectangle {
+    in property <[string]> labels: [];
+    callback delete-entry(string);
+    callback clear-all();
+    callback close();
+
+    background: Theme.scrim;
+
+    TouchArea {}
+
+    Rectangle {
+        width: 460px;
+        height: 360px;
+        border-radius: Theme.radius-lg;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.menu-shadow;
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: "系统凭证库 · 密码本";
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+                Badge {
+                    text: labels.length + " 条";
+                    bg: Theme.accent-soft;
+                    fg: Theme.accent;
+                }
+            }
+
+            Text {
+                text: "密码由 Windows 凭证管理器加密保存，解压加密包时自动按顺序试密（此处仅显示标签，不回显明文）。";
+                font-size: 11px;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: Theme.radius-md;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.bg;
+                clip: true;
+
+                if labels.length == 0 : Text {
+                    text: "暂无已保存的密码";
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                if labels.length > 0 : ScrollView {
+                    VerticalLayout {
+                        padding: 6px;
+                        spacing: 4px;
+                        for lbl in root.labels : Rectangle {
+                            height: 34px;
+                            border-radius: Theme.radius-sm;
+                            background: Theme.surface;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 6px;
+                                spacing: 8px;
+                                Text {
+                                    text: lbl;
+                                    font-size: 12px;
+                                    color: Theme.text-primary;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: "••••••••";
+                                    font-size: 11px;
+                                    color: Theme.text-muted;
+                                    vertical-alignment: center;
+                                }
+                                ToolbarButton {
+                                    label: "删除";
+                                    clicked => { root.delete-entry(lbl); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: space-between;
+                ToolbarButton {
+                    label: "清空全部";
+                    enabled: labels.length > 0;
+                    clicked => { root.clear-all(); }
+                }
+                ToolbarButton {
+                    label: "关闭";
+                    primary: true;
+                    clicked => { root.close(); }
+                }
+            }
+        }
+    }
+}

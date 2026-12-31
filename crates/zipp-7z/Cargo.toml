@@ -1,0 +1,13 @@
+[package]
+name = "zipp-7z"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+zipp-core = { path = "../zipp-core" }
+libloading.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true

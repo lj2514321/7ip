@@ -1,0 +1,38 @@
+[package]
+name = "zipp-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "zipp-app"
+path = "src/main.rs"
+
+[[bin]]
+name = "zipp-cli"
+path = "src/bin/zipp-cli.rs"
+
+[dependencies]
+zipp-core = { path = "../zipp-core" }
+zipp-7z = { path = "../zipp-7z" }
+zipp-keyring = { path = "../zipp-keyring" }
+zipp-os = { path = "../zipp-os" }
+anyhow.workspace = true
+slint = { version = "1", default-features = false, features = [
+    "std",
+    "compat-1-18",
+    "backend-winit",
+    "renderer-software",
+    "raw-window-handle-06",
+] }
+raw-window-handle = "0.6"
+rfd = "0.15"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[build-dependencies]
+slint-build = "1"

@@ -1,0 +1,8 @@
+/target
+/dist
+/tests-artifacts
+*.zip
+*.7z
+*.rar
+*.tar
+*.log

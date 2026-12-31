@@ -1,0 +1,1451 @@
+import { ListView, ScrollView, Palette } from "std-widgets.slint";
+import { Theme, ToolbarButton, Badge, MenuItem, ZippCheckBox } from "theme.slint";
+import { PasswordDialog, ProgressDialog, ConflictDialog, DangerDialog, CompressDialog, CleanupDialog, PasswordBookDialog } from "dialogs.slint";
+
+export { Theme, Palette }
+
+export struct EntryRow {
+    id: int,
+    name: string,
+    full-path: string,
+    is-dir: bool,
+    is-parent: bool,
+    size-text: string,
+    pack-size-text: string,
+    mtime-text: string,
+    encrypted: bool,
+    dangerous: bool,
+    encoding-overridden: bool,
+    icon-kind: string, // "parent" | "folder" | "danger" | "image" | "text" | "archive" | "file"
+}
+
+export struct BreadcrumbItem {
+    label: string,
+    path: string,
+}
+
+export component MainWindow inherits Window {
+    title: window-title;
+    icon: @image-url("../assets/zipp.png");
+    no-frame: true;
+    preferred-width: 1080px;
+    preferred-height: 680px;
+    min-width: 780px;
+    min-height: 480px;
+    background: Theme.bg;
+    default-font-family: "Microsoft YaHei UI";
+
+    in-out property <string> window-title: "zipp";
+    in-out property <bool> has-archive: false;
+    in-out property <string> archive-path: "";
+    in-out property <string> archive-name: "";
+    in-out property <string> format-label: "";
+    in-out property <string> stats-label: "未打开压缩包";
+    in-out property <string> encoding-label: "自动识别";
+    in-out property <int> encoding-index: 0;
+    in-out property <bool> header-encrypted: false;
+    in-out property <bool> has-encrypted-entries: false;
+    in-out property <string> smart-hint: "";
+    in-out property <string> status-message: "";
+    in-out property <bool> status-is-error: false;
+    in-out property <bool> is-busy: false;
+
+    // Theme mode: 0 = system, 1 = light, 2 = dark
+    in-out property <int> theme-mode-index: 0;
+
+    public function apply-dark(dark: bool) {
+        Theme.dark = dark;
+        Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    // Archive summary shown in empty preview state
+    in-out property <string> summary-files: "0";
+    in-out property <string> summary-dirs: "0";
+    in-out property <string> summary-total-size: "—";
+    in-out property <string> summary-pack-size: "—";
+    in-out property <string> summary-ratio: "—";
+
+    in-out property <[EntryRow]> rows: [];
+    in-out property <[BreadcrumbItem]> breadcrumbs: [];
+    in-out property <int> selected-index: -1;
+    in-out property <string> search-query: "";
+    in-out property <bool> show-preview: true;
+    in-out property <length> preview-width: 300px;
+
+    // Sort state: 0=name, 1=size, 2=pack_size, 3=mtime
+    in-out property <int> sort-column: 0;
+    in-out property <bool> sort-ascending: true;
+
+    // Popup menus
+    in-out property <bool> show-more-menu: false;
+    in-out property <bool> show-encoding-menu: false;
+
+    // Preview panel state
+    in-out property <string> preview-title: "";
+    in-out property <string> preview-meta: "";
+    in-out property <string> preview-kind: "empty"; // "empty" | "text" | "image" | "info" | "loading" | "error"
+    in-out property <string> preview-text: "";
+    in-out property <image> preview-image;
+
+    // Dialog states
+    in-out property <bool> show-password-dialog: false;
+    in-out property <string> pw-stage-label: "";
+    in-out property <string> pw-error-message: "";
+    in-out property <string> pw-input: "";
+    in-out property <bool> pw-remember: true;
+
+    in-out property <bool> show-progress-dialog: false;
+    in-out property <string> progress-title: "正在解压…";
+    in-out property <string> progress-entry: "";
+    in-out property <float> progress-value: 0.0;
+    in-out property <string> progress-bytes: "";
+    in-out property <bool> progress-cancelling: false;
+
+    in-out property <bool> show-conflict-dialog: false;
+    in-out property <string> conflict-path: "";
+    in-out property <string> conflict-existing-size: "";
+    in-out property <string> conflict-existing-mtime: "";
+    in-out property <string> conflict-incoming-size: "";
+    in-out property <string> conflict-incoming-mtime: "";
+    in-out property <bool> conflict-apply-all: false;
+
+    in-out property <bool> show-danger-dialog: false;
+    in-out property <string> danger-entry-path: "";
+    in-out property <string> danger-warning-text: "";
+
+    in-out property <bool> show-compress-dialog: false;
+    in-out property <[string]> cmp-preset-labels: [];
+    in-out property <int> cmp-preset-index: 0;
+    in-out property <string> cmp-source-summary: "未选择文件";
+    in-out property <string> cmp-filter-summary: "";
+    in-out property <string> cmp-output-path: "";
+    in-out property <string> cmp-password: "";
+    in-out property <int> cmp-volume-index: 0;
+    in-out property <int> cmp-format-index: 0;
+    in-out property <int> cmp-level-index: 3;
+    in-out property <bool> cmp-encrypt-headers: true;
+    in-out property <int> cmp-zip-enc-index: 0;
+    in-out property <bool> cmp-exclude-junk: true;
+    in-out property <bool> cmp-exclude-dev: false;
+    in-out property <string> cmp-custom-excludes: "";
+    in-out property <string> cmp-custom-preset-name: "";
+
+    in-out property <bool> opt-open-folder-after: true;
+    in-out property <bool> opt-recycle-source-after: false;
+
+    in-out property <bool> show-cleanup-dialog: false;
+    in-out property <string> cleanup-reason: "";
+    in-out property <int> cleanup-item-count: 0;
+
+    in-out property <bool> show-pwbook-dialog: false;
+    in-out property <[string]> pwbook-labels: [];
+
+    // Callbacks into Rust
+    callback open-archive-clicked();
+    callback new-archive-clicked();
+    callback smart-extract-clicked();
+    callback extract-to-clicked();
+    callback test-archive-clicked();
+    callback encoding-changed(int);
+    callback search-changed(string);
+    callback sort-clicked(int);
+    callback theme-mode-changed(int);
+    callback toggle-preview-changed(bool);
+    callback options-changed();
+    callback breadcrumb-clicked(string);
+    callback row-selected(int);
+    callback row-activated(int);
+    callback row-drag-out(int);
+    callback navigate-parent();
+    callback preview-open-external();
+    callback password-submitted(string, bool);
+    callback password-cancelled();
+    callback progress-cancel-clicked();
+    callback conflict-decided(string, bool);
+    callback danger-confirmed();
+    callback danger-cancelled();
+    callback dismiss-status();
+    callback cmp-add-files();
+    callback cmp-add-folder();
+    callback cmp-clear-sources();
+    callback cmp-browse-output();
+    callback cmp-preset-changed(int);
+    callback cmp-format-changed(int);
+    callback cmp-filter-changed();
+    callback cmp-save-preset(string);
+    callback cmp-submit();
+    callback cmp-cancel();
+    callback cleanup-decided(bool);
+    callback open-pwbook-clicked();
+    callback pwbook-delete(string);
+    callback pwbook-clear();
+    callback pwbook-close();
+    callback win-drag();
+    callback win-minimize();
+    callback win-toggle-maximize();
+    callback win-close();
+    in-out property <bool> win-maximized: false;
+
+    property <bool> any-modal: show-password-dialog || show-progress-dialog || show-conflict-dialog
+        || show-danger-dialog || show-compress-dialog || show-cleanup-dialog || show-pwbook-dialog;
+
+    key-scope := FocusScope {
+        key-pressed(ev) => {
+            if ev.text == Key.Escape {
+                if root.show-more-menu || root.show-encoding-menu {
+                    root.show-more-menu = false;
+                    root.show-encoding-menu = false;
+                    return accept;
+                }
+                if root.show-pwbook-dialog {
+                    root.pwbook-close();
+                    return accept;
+                }
+                if root.show-compress-dialog {
+                    root.cmp-cancel();
+                    return accept;
+                }
+                if root.show-danger-dialog {
+                    root.danger-cancelled();
+                    return accept;
+                }
+                if root.search-query != "" {
+                    root.search-query = "";
+                    root.search-changed("");
+                    return accept;
+                }
+            }
+            if root.any-modal {
+                return reject;
+            }
+            if ev.modifiers.control {
+                if ev.text == "o" || ev.text == "O" {
+                    root.open-archive-clicked();
+                    return accept;
+                }
+                if ev.text == "n" || ev.text == "N" {
+                    root.new-archive-clicked();
+                    return accept;
+                }
+                if ev.text == "f" || ev.text == "F" {
+                    if root.has-archive {
+                        search-box.focus();
+                    }
+                    return accept;
+                }
+                if ev.text == "e" || ev.text == "E" {
+                    if root.has-archive && !root.is-busy {
+                        root.smart-extract-clicked();
+                    }
+                    return accept;
+                }
+            }
+            if root.has-archive {
+                if ev.text == Key.DownArrow && root.rows.length > 0 {
+                    root.selected-index = Math.min(root.rows.length - 1, root.selected-index + 1);
+                    root.row-selected(root.selected-index);
+                    return accept;
+                }
+                if ev.text == Key.UpArrow && root.rows.length > 0 {
+                    root.selected-index = Math.max(0, root.selected-index - 1);
+                    root.row-selected(root.selected-index);
+                    return accept;
+                }
+                if ev.text == Key.Return && root.selected-index >= 0 {
+                    root.row-activated(root.selected-index);
+                    return accept;
+                }
+                if ev.text == Key.Backspace {
+                    root.navigate-parent();
+                    return accept;
+                }
+            }
+            reject
+        }
+
+        VerticalLayout {
+            spacing: 0;
+
+            // --- Seamless Custom Titlebar (zero layer seam with toolbar) ---
+            Rectangle {
+                height: 36px;
+                background: Theme.bg;
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    spacing: 8px;
+
+                    // Draggable title region strictly excludes the 3 right window buttons!
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 8px;
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: transparent;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Image {
+                                        source: @image-url("../assets/zipp.png");
+                                        width: 16px;
+                                        height: 16px;
+                                    }
+                                }
+                                Text {
+                                    text: root.window-title;
+                                    font-size: 12px;
+                                    font-weight: 500;
+                                    color: Theme.text-secondary;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                            }
+
+                            title-drag := TouchArea {
+                                property <bool> drag-started: false;
+                                pointer-event(ev) => {
+                                    if ev.kind == PointerEventKind.down || ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel {
+                                        self.drag-started = false;
+                                    }
+                                }
+                                moved => {
+                                    if self.pressed && !self.drag-started {
+                                        if Math.abs(self.mouse-x - self.pressed-x) > 3px || Math.abs(self.mouse-y - self.pressed-y) > 3px {
+                                            self.drag-started = true;
+                                            root.win-drag();
+                                        }
+                                    }
+                                }
+                                double-clicked => { root.win-toggle-maximize(); }
+                            }
+                        }
+                    }
+
+                    // Window control buttons (Win11 native proportions: 46x36)
+                    HorizontalLayout {
+                        spacing: 0;
+                        Rectangle {
+                            width: 46px;
+                            height: 36px;
+                            background: min-t.has-hover ? Theme.surface-hover : transparent;
+                            Text {
+                                text: "—";
+                                font-size: 11px;
+                                color: Theme.text-secondary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            min-t := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => { root.win-minimize(); }
+                            }
+                        }
+                        Rectangle {
+                            width: 46px;
+                            height: 36px;
+                            background: max-t.has-hover ? Theme.surface-hover : transparent;
+                            Rectangle {
+                                width: 10px;
+                                height: 10px;
+                                x: 18px;
+                                y: 13px;
+                                border-width: 1px;
+                                border-color: Theme.text-secondary;
+                                border-radius: 1px;
+                                background: transparent;
+                            }
+                            max-t := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => { root.win-toggle-maximize(); }
+                            }
+                        }
+                        Rectangle {
+                            width: 46px;
+                            height: 36px;
+                            background: cls-t.has-hover ? #C42B1C : transparent;
+                            Image {
+                                source: @image-url("icons/close.svg");
+                                width: 12px;
+                                height: 12px;
+                                x: 17px;
+                                y: 12px;
+                                colorize: cls-t.has-hover ? #FFFFFF : Theme.text-secondary;
+                            }
+                            cls-t := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => { root.win-close(); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- Compact Ghost Toolbar (zero boxy borders, blends right into frame) ---
+            Rectangle {
+                height: 46px;
+                background: Theme.bg;
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 4px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        ToolbarButton {
+                            label: "打开";
+                            ghost: true;
+                            has-icon: true;
+                            icon-source: @image-url("icons/folder-open.svg");
+                            clicked => {
+                                root.show-more-menu = false;
+                                root.open-archive-clicked();
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        ToolbarButton {
+                            label: "新建";
+                            ghost: true;
+                            has-icon: true;
+                            icon-source: @image-url("icons/plus.svg");
+                            enabled: !root.is-busy;
+                            clicked => {
+                                root.show-more-menu = false;
+                                root.new-archive-clicked();
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle { width: 1px; height: 18px; background: Theme.border; }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        ToolbarButton {
+                            label: "智能解压";
+                            ghost: true;
+                            has-icon: true;
+                            icon-source: @image-url("icons/zap.svg");
+                            primary: root.has-archive && !root.is-busy;
+                            enabled: root.has-archive && !root.is-busy;
+                            clicked => {
+                                root.show-more-menu = false;
+                                root.smart-extract-clicked();
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        ToolbarButton {
+                            label: "解压到…";
+                            ghost: true;
+                            has-icon: true;
+                            icon-source: @image-url("icons/extract.svg");
+                            enabled: root.has-archive && !root.is-busy;
+                            clicked => {
+                                root.show-more-menu = false;
+                                root.extract-to-clicked();
+                            }
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    // Search box with crisp SVG magnifier
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 224px;
+                            height: 30px;
+                            border-radius: Theme.radius-sm;
+                            background: Theme.surface-alt;
+                            border-width: search-box.has-focus ? 1px : 0px;
+                            border-color: Theme.accent;
+
+                            HorizontalLayout {
+                                padding-left: 9px;
+                                padding-right: 6px;
+                                spacing: 6px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Image {
+                                        source: @image-url("icons/search.svg");
+                                        width: 14px;
+                                        height: 14px;
+                                        colorize: root.has-archive ? Theme.text-muted : Theme.border-strong;
+                                    }
+                                }
+                                search-box := TextInput {
+                                    text <=> root.search-query;
+                                    enabled: root.has-archive;
+                                    font-size: 12px;
+                                    color: Theme.text-primary;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    edited => { root.search-changed(root.search-query); }
+                                }
+                                if root.search-query != "" : VerticalLayout {
+                                    alignment: center;
+                                    TouchArea {
+                                        width: 18px;
+                                        height: 18px;
+                                        mouse-cursor: MouseCursor.pointer;
+                                        clicked => {
+                                            root.search-query = "";
+                                            root.search-changed("");
+                                        }
+                                        Image {
+                                            source: @image-url("icons/close.svg");
+                                            width: 12px;
+                                            height: 12px;
+                                            colorize: Theme.text-muted;
+                                            x: 3px;
+                                            y: 3px;
+                                        }
+                                    }
+                                }
+                            }
+
+                            if root.search-query == "" : Text {
+                                x: 29px;
+                                width: parent.width - 36px;
+                                height: parent.height;
+                                text: root.has-archive ? "搜索文件… (Ctrl+F)" : "打开压缩包后可搜索";
+                                font-size: 12px;
+                                color: Theme.text-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        ToolbarButton {
+                            ghost: true;
+                            has-icon: true;
+                            icon-source: @image-url("icons/panel-right.svg");
+                            active: root.show-preview;
+                            clicked => {
+                                root.show-preview = !root.show-preview;
+                                root.toggle-preview-changed(root.show-preview);
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        ToolbarButton {
+                            ghost: true;
+                            has-icon: true;
+                            icon-source: @image-url("icons/more.svg");
+                            active: root.show-more-menu;
+                            clicked => {
+                                root.show-encoding-menu = false;
+                                root.show-more-menu = !root.show-more-menu;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- Status / Notification Banner ---
+            if status-message != "" : Rectangle {
+                height: 34px;
+                background: status-is-error ? Theme.danger-bg : Theme.success-bg;
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    alignment: space-between;
+
+                    Text {
+                        text: status-message;
+                        font-size: 12px;
+                        font-weight: 500;
+                        color: status-is-error ? Theme.danger : Theme.success;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        TouchArea {
+                            width: 22px;
+                            height: 22px;
+                            mouse-cursor: MouseCursor.pointer;
+                            clicked => { root.dismiss-status(); }
+                            Image {
+                                source: @image-url("icons/close.svg");
+                                width: 13px;
+                                height: 13px;
+                                x: 4px;
+                                y: 4px;
+                                colorize: status-is-error ? Theme.danger : Theme.success;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- Breadcrumb Bar ---
+            if has-archive : Rectangle {
+                height: 36px;
+                background: Theme.bg;
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 2px;
+                    alignment: start;
+
+                    for crumb[idx] in root.breadcrumbs : HorizontalLayout {
+                        spacing: 2px;
+                        if idx > 0 : VerticalLayout {
+                            alignment: center;
+                            Image {
+                                source: @image-url("icons/chevron-right.svg");
+                                width: 13px;
+                                height: 13px;
+                                colorize: Theme.text-muted;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 24px;
+                                border-radius: 4px;
+                                background: c-touch.has-hover ? Theme.surface-alt : transparent;
+                                HorizontalLayout {
+                                    padding-left: 7px;
+                                    padding-right: 7px;
+                                    Text {
+                                        text: crumb.label;
+                                        font-size: 12px;
+                                        font-weight: idx == root.breadcrumbs.length - 1 ? 600 : 400;
+                                        color: idx == root.breadcrumbs.length - 1 ? Theme.text-primary : Theme.text-secondary;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                c-touch := TouchArea {
+                                    mouse-cursor: MouseCursor.pointer;
+                                    clicked => { root.breadcrumb-clicked(crumb.path); }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    if smart-hint != "" : VerticalLayout {
+                        alignment: center;
+                        Badge {
+                            text: smart-hint;
+                            bg: Theme.warning-bg;
+                            fg: Theme.warning;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    width: parent.width;
+                    background: Theme.border;
+                }
+            }
+
+            // --- Empty Welcome State (seamless single canvas, no heavy nested box) ---
+            if !has-archive : Rectangle {
+                vertical-stretch: 1;
+                background: Theme.bg;
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    padding: 32px;
+
+                    HorizontalLayout {
+                        alignment: center;
+                        Image {
+                            source: @image-url("../assets/zipp.png");
+                            width: 60px;
+                            height: 60px;
+                        }
+                    }
+                    Text {
+                        text: "zipp";
+                        font-size: 26px;
+                        font-weight: 800;
+                        color: Theme.text-primary;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "直接拖入压缩包打开，或拖入文件 / 文件夹一键压缩";
+                        font-size: 13px;
+                        color: Theme.text-secondary;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "Ctrl+O 打开  ·  Ctrl+N 新建  ·  Ctrl+F 搜索  ·  Ctrl+E 智能解压";
+                        font-size: 11px;
+                        color: Theme.text-muted;
+                        horizontal-alignment: center;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 10px;
+                        padding-top: 10px;
+                        ToolbarButton {
+                            label: "打开压缩包…";
+                            has-icon: true;
+                            icon-source: @image-url("icons/folder-open.svg");
+                            primary: true;
+                            clicked => { root.open-archive-clicked(); }
+                        }
+                        ToolbarButton {
+                            label: "新建压缩包…";
+                            has-icon: true;
+                            icon-source: @image-url("icons/plus.svg");
+                            clicked => { root.new-archive-clicked(); }
+                        }
+                    }
+                }
+            }
+
+            // --- Main Split Workspace ---
+            if has-archive : HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 0;
+
+                // File list pane
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 0;
+
+                    // Sortable column header
+                    Rectangle {
+                        height: 32px;
+                        background: Theme.surface-alt;
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 8px;
+
+                            // Name column
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                background: h-name.has-hover ? Theme.border : transparent;
+                                border-radius: 4px;
+                                HorizontalLayout {
+                                    padding-left: 4px;
+                                    spacing: 4px;
+                                    alignment: start;
+                                    Text { text: "名称"; font-size: 11px; font-weight: 600; color: root.sort-column == 0 ? Theme.accent : Theme.text-secondary; vertical-alignment: center; }
+                                    if root.sort-column == 0 : VerticalLayout {
+                                        alignment: center;
+                                        Image {
+                                            source: root.sort-ascending ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg");
+                                            width: 12px;
+                                            height: 12px;
+                                            colorize: Theme.accent;
+                                        }
+                                    }
+                                }
+                                h-name := TouchArea {
+                                    mouse-cursor: MouseCursor.pointer;
+                                    clicked => { root.sort-clicked(0); }
+                                }
+                            }
+
+                            // Size column
+                            Rectangle {
+                                width: 84px;
+                                background: h-size.has-hover ? Theme.border : transparent;
+                                border-radius: 4px;
+                                HorizontalLayout {
+                                    padding-right: 4px;
+                                    spacing: 3px;
+                                    alignment: end;
+                                    if root.sort-column == 1 : VerticalLayout {
+                                        alignment: center;
+                                        Image {
+                                            source: root.sort-ascending ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg");
+                                            width: 12px;
+                                            height: 12px;
+                                            colorize: Theme.accent;
+                                        }
+                                    }
+                                    Text { text: "大小"; font-size: 11px; font-weight: 600; color: root.sort-column == 1 ? Theme.accent : Theme.text-secondary; vertical-alignment: center; }
+                                }
+                                h-size := TouchArea {
+                                    mouse-cursor: MouseCursor.pointer;
+                                    clicked => { root.sort-clicked(1); }
+                                }
+                            }
+
+                            // Pack size column
+                            Rectangle {
+                                width: 84px;
+                                background: h-pack.has-hover ? Theme.border : transparent;
+                                border-radius: 4px;
+                                HorizontalLayout {
+                                    padding-right: 4px;
+                                    spacing: 3px;
+                                    alignment: end;
+                                    if root.sort-column == 2 : VerticalLayout {
+                                        alignment: center;
+                                        Image {
+                                            source: root.sort-ascending ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg");
+                                            width: 12px;
+                                            height: 12px;
+                                            colorize: Theme.accent;
+                                        }
+                                    }
+                                    Text { text: "压缩后"; font-size: 11px; font-weight: 600; color: root.sort-column == 2 ? Theme.accent : Theme.text-secondary; vertical-alignment: center; }
+                                }
+                                h-pack := TouchArea {
+                                    mouse-cursor: MouseCursor.pointer;
+                                    clicked => { root.sort-clicked(2); }
+                                }
+                            }
+
+                            // MTime column
+                            Rectangle {
+                                width: 132px;
+                                background: h-time.has-hover ? Theme.border : transparent;
+                                border-radius: 4px;
+                                HorizontalLayout {
+                                    padding-right: 4px;
+                                    spacing: 3px;
+                                    alignment: end;
+                                    if root.sort-column == 3 : VerticalLayout {
+                                        alignment: center;
+                                        Image {
+                                            source: root.sort-ascending ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg");
+                                            width: 12px;
+                                            height: 12px;
+                                            colorize: Theme.accent;
+                                        }
+                                    }
+                                    Text { text: "修改时间"; font-size: 11px; font-weight: 600; color: root.sort-column == 3 ? Theme.accent : Theme.text-secondary; vertical-alignment: center; }
+                                }
+                                h-time := TouchArea {
+                                    mouse-cursor: MouseCursor.pointer;
+                                    clicked => { root.sort-clicked(3); }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            width: parent.width;
+                            background: Theme.border;
+                        }
+                    }
+
+                    // Virtualized file list
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: Theme.surface;
+
+                        ListView {
+                            for row[idx] in root.rows : Rectangle {
+                                height: 34px;
+                                background: idx == root.selected-index ? Theme.surface-selected
+                                    : row-touch.has-hover ? Theme.surface-hover
+                                    : (Math.mod(idx, 2) == 1 ? Theme.surface-zebra : Theme.surface);
+
+                                HorizontalLayout {
+                                    padding-left: 14px;
+                                    padding-right: 14px;
+                                    spacing: 8px;
+
+                                    HorizontalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 8px;
+                                        alignment: start;
+
+                                        VerticalLayout {
+                                            alignment: center;
+                                            width: 18px;
+                                            if row.icon-kind == "parent" : Image { source: @image-url("icons/corner-up.svg"); width: 15px; height: 15px; colorize: Theme.text-secondary; }
+                                            if row.icon-kind == "folder" : Image { source: @image-url("icons/folder.svg"); width: 16px; height: 16px; colorize: Theme.folder-icon; }
+                                            if row.icon-kind == "danger" : Image { source: @image-url("icons/alert.svg"); width: 15px; height: 15px; colorize: Theme.danger; }
+                                            if row.icon-kind == "image" : Image { source: @image-url("icons/image.svg"); width: 15px; height: 15px; colorize: Theme.image-icon; }
+                                            if row.icon-kind == "text" : Image { source: @image-url("icons/file-text.svg"); width: 15px; height: 15px; colorize: Theme.text-secondary; }
+                                            if row.icon-kind == "archive" : Image { source: @image-url("icons/package.svg"); width: 15px; height: 15px; colorize: Theme.archive-icon; }
+                                            if row.icon-kind == "file" : Image { source: @image-url("icons/file-text.svg"); width: 15px; height: 15px; colorize: Theme.text-muted; }
+                                        }
+
+                                        Text {
+                                            text: row.name;
+                                            font-size: 12px;
+                                            font-weight: row.is-dir ? 600 : 400;
+                                            color: row.dangerous ? Theme.danger : Theme.text-primary;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        if row.encrypted : VerticalLayout {
+                                            alignment: center;
+                                            Badge { text: "加密"; bg: Theme.warning-bg; fg: Theme.warning; }
+                                        }
+                                        if row.dangerous : VerticalLayout {
+                                            alignment: center;
+                                            Badge { text: "风险"; bg: Theme.danger-bg; fg: Theme.danger; }
+                                        }
+                                        if row.encoding-overridden : VerticalLayout {
+                                            alignment: center;
+                                            Badge { text: "转码"; bg: Theme.accent-soft; fg: Theme.accent; }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+
+                                    Text { text: row.size-text; width: 84px; font-size: 12px; color: Theme.text-secondary; horizontal-alignment: right; vertical-alignment: center; }
+                                    Text { text: row.pack-size-text; width: 84px; font-size: 12px; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                    Text { text: row.mtime-text; width: 132px; font-size: 12px; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                }
+
+                                row-touch := TouchArea {
+                                    property <bool> drag-fired: false;
+                                    pointer-event(ev) => {
+                                        if ev.kind == PointerEventKind.down || ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel {
+                                            self.drag-fired = false;
+                                        }
+                                    }
+                                    moved => {
+                                        if !row.is-parent && self.pressed && !self.drag-fired {
+                                            if Math.abs(self.mouse-x - self.pressed-x) > 6px || Math.abs(self.mouse-y - self.pressed-y) > 6px {
+                                                self.drag-fired = true;
+                                                root.selected-index = idx;
+                                                root.row-drag-out(idx);
+                                            }
+                                        }
+                                    }
+                                    clicked => {
+                                        root.show-more-menu = false;
+                                        root.show-encoding-menu = false;
+                                        root.selected-index = idx;
+                                        root.row-selected(idx);
+                                        key-scope.focus();
+                                    }
+                                    double-clicked => {
+                                        root.row-activated(idx);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Draggable vertical splitter between file list and preview pane
+                if show-preview : Rectangle {
+                    width: 5px;
+                    background: splitter.has-hover || splitter.pressed ? Theme.accent : Theme.border;
+                    animate background { duration: 100ms; }
+
+                    splitter := TouchArea {
+                        property <length> start-width: 300px;
+                        mouse-cursor: MouseCursor.col-resize;
+                        pointer-event(ev) => {
+                            if ev.kind == PointerEventKind.down {
+                                self.start-width = root.preview-width;
+                            } else if ev.kind == PointerEventKind.up {
+                                root.options-changed();
+                            }
+                        }
+                        moved => {
+                            if self.pressed {
+                                root.preview-width = Math.max(220px, Math.min(520px, self.start-width - (self.mouse-x - self.pressed-x)));
+                            }
+                        }
+                        double-clicked => {
+                            root.preview-width = 300px;
+                            root.options-changed();
+                        }
+                    }
+                }
+
+                // Right preview pane
+                if show-preview : Rectangle {
+                    width: root.preview-width;
+                    background: Theme.bg;
+
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text {
+                                text: preview-kind == "empty" ? "压缩包摘要" : "快速预览";
+                                font-size: 12px;
+                                font-weight: 700;
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+                            if preview-kind == "text" || preview-kind == "image" || preview-kind == "info" : ToolbarButton {
+                                label: "外部打开";
+                                clicked => { root.preview-open-external(); }
+                            }
+                        }
+
+                        if preview-title != "" : VerticalLayout {
+                            spacing: 2px;
+                            Text {
+                                text: preview-title;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: preview-meta;
+                                font-size: 11px;
+                                color: Theme.text-muted;
+                                overflow: elide;
+                            }
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                            border-radius: Theme.radius-md;
+                            background: Theme.surface;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            clip: true;
+
+                            if preview-kind == "empty" : VerticalLayout {
+                                padding: 18px;
+                                spacing: 14px;
+                                alignment: center;
+
+                                HorizontalLayout {
+                                    alignment: center;
+                                    Image {
+                                        source: @image-url("icons/package.svg");
+                                        width: 32px;
+                                        height: 32px;
+                                        colorize: Theme.accent;
+                                    }
+                                }
+
+                                // Summary grid card
+                                Rectangle {
+                                    border-radius: Theme.radius-sm;
+                                    background: Theme.surface-alt;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+
+                                    VerticalLayout {
+                                        padding: 12px;
+                                        spacing: 8px;
+
+                                        HorizontalLayout {
+                                            Text { text: "格式"; font-size: 11px; color: Theme.text-muted; horizontal-stretch: 1; }
+                                            Text { text: root.format-label; font-size: 11px; font-weight: 600; color: Theme.text-primary; }
+                                        }
+                                        HorizontalLayout {
+                                            Text { text: "文件 / 目录"; font-size: 11px; color: Theme.text-muted; horizontal-stretch: 1; }
+                                            Text { text: root.summary-files + " / " + root.summary-dirs; font-size: 11px; font-weight: 600; color: Theme.text-primary; }
+                                        }
+                                        HorizontalLayout {
+                                            Text { text: "原始大小"; font-size: 11px; color: Theme.text-muted; horizontal-stretch: 1; }
+                                            Text { text: root.summary-total-size; font-size: 11px; font-weight: 600; color: Theme.text-primary; }
+                                        }
+                                        HorizontalLayout {
+                                            Text { text: "压缩后"; font-size: 11px; color: Theme.text-muted; horizontal-stretch: 1; }
+                                            Text { text: root.summary-pack-size; font-size: 11px; font-weight: 600; color: Theme.text-primary; }
+                                        }
+                                        HorizontalLayout {
+                                            Text { text: "压缩率"; font-size: 11px; color: Theme.text-muted; horizontal-stretch: 1; }
+                                            Text { text: root.summary-ratio; font-size: 11px; font-weight: 600; color: Theme.accent; }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: "选中文件可内存流直看文本/图片\n按住条目拖出到桌面即可解压";
+                                    font-size: 11px;
+                                    color: Theme.text-muted;
+                                    horizontal-alignment: center;
+                                }
+                            }
+
+                            if preview-kind == "loading" : Text {
+                                text: "正在读取预览…";
+                                font-size: 12px;
+                                color: Theme.text-secondary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+
+                            if preview-kind == "error" : Text {
+                                text: preview-text;
+                                font-size: 12px;
+                                color: Theme.danger;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+
+                            if preview-kind == "info" : Text {
+                                text: preview-text;
+                                font-size: 12px;
+                                color: Theme.text-secondary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+
+                            if preview-kind == "image" : Image {
+                                source: root.preview-image;
+                                image-fit: contain;
+                                width: parent.width - 16px;
+                                height: parent.height - 16px;
+                                x: 8px;
+                                y: 8px;
+                            }
+
+                            if preview-kind == "text" : ScrollView {
+                                VerticalLayout {
+                                    padding: 10px;
+                                    Text {
+                                        text: root.preview-text;
+                                        font-size: 11px;
+                                        font-family: "Consolas";
+                                        color: Theme.text-primary;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- Unified Status Bar ---
+            Rectangle {
+                height: 36px;
+                background: Theme.bg;
+
+                Rectangle {
+                    y: 0;
+                    height: 1px;
+                    width: parent.width;
+                    background: Theme.border;
+                }
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    if format-label != "" : VerticalLayout {
+                        alignment: center;
+                        Badge {
+                            text: format-label;
+                            bg: Theme.accent-soft;
+                            fg: Theme.accent;
+                        }
+                    }
+
+                    Text {
+                        text: stats-label;
+                        font-size: 11px;
+                        color: Theme.text-secondary;
+                        vertical-alignment: center;
+                    }
+
+                    if has-archive : VerticalLayout {
+                        alignment: center;
+                        Badge {
+                            text: "编码: " + root.encoding-label;
+                            bg: root.show-encoding-menu ? Theme.accent-soft : Theme.surface-alt;
+                            fg: root.show-encoding-menu ? Theme.accent : Theme.text-secondary;
+                            clickable: true;
+                            clicked => {
+                                root.show-more-menu = false;
+                                root.show-encoding-menu = !root.show-encoding-menu;
+                            }
+                        }
+                    }
+
+                    if header-encrypted : VerticalLayout {
+                        alignment: center;
+                        Badge {
+                            text: "包头加密";
+                            bg: Theme.warning-bg;
+                            fg: Theme.warning;
+                        }
+                    }
+
+                    if !header-encrypted && has-encrypted-entries : VerticalLayout {
+                        alignment: center;
+                        Badge {
+                            text: "含加密文件";
+                            bg: Theme.warning-bg;
+                            fg: Theme.warning;
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    VerticalLayout {
+                        alignment: center;
+                        ZippCheckBox {
+                            text: "完成后打开目录";
+                            checked <=> root.opt-open-folder-after;
+                            toggled => { root.options-changed(); }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        ZippCheckBox {
+                            text: "原包丢回收站";
+                            checked <=> root.opt-recycle-source-after;
+                            toggled => { root.options-changed(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // --- Click-outside catcher for floating menus ---
+    if show-more-menu || show-encoding-menu : TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.show-more-menu = false;
+            root.show-encoding-menu = false;
+        }
+    }
+
+    // --- "More" toolbar popover menu (anchored right below the `...` button) ---
+    if show-more-menu : Rectangle {
+        x: parent.width - self.width - 12px;
+        y: 80px;
+        width: 196px;
+        height: 214px;
+        border-radius: Theme.radius-md;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 16px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: Theme.menu-shadow;
+
+        VerticalLayout {
+            padding: 6px;
+            spacing: 2px;
+
+            MenuItem {
+                label: "测试完整性";
+                has-icon: true;
+                icon-source: @image-url("icons/shield-check.svg");
+                enabled: root.has-archive && !root.is-busy;
+                clicked => {
+                    root.show-more-menu = false;
+                    root.test-archive-clicked();
+                }
+            }
+            MenuItem {
+                label: "密码本管理";
+                has-icon: true;
+                icon-source: @image-url("icons/key.svg");
+                clicked => {
+                    root.show-more-menu = false;
+                    root.open-pwbook-clicked();
+                }
+            }
+
+            Rectangle { height: 6px; background: transparent;
+                Rectangle { height: 1px; y: 2px; background: Theme.border; }
+            }
+
+            HorizontalLayout {
+                padding-left: 10px;
+                height: 20px;
+                Text {
+                    text: "外观主题";
+                    font-size: 10px;
+                    font-weight: 600;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                }
+            }
+            MenuItem {
+                label: "跟随系统";
+                checked: root.theme-mode-index == 0;
+                clicked => {
+                    root.show-more-menu = false;
+                    root.theme-mode-changed(0);
+                }
+            }
+            MenuItem {
+                label: "浅色模式";
+                has-icon: true;
+                icon-source: @image-url("icons/sun.svg");
+                checked: root.theme-mode-index == 1;
+                clicked => {
+                    root.show-more-menu = false;
+                    root.theme-mode-changed(1);
+                }
+            }
+            MenuItem {
+                label: "深色模式";
+                has-icon: true;
+                icon-source: @image-url("icons/moon.svg");
+                checked: root.theme-mode-index == 2;
+                clicked => {
+                    root.show-more-menu = false;
+                    root.theme-mode-changed(2);
+                }
+            }
+        }
+    }
+
+    // --- Status bar Encoding popover menu ---
+    if show-encoding-menu : Rectangle {
+        x: 132px;
+        y: parent.height - 236px;
+        width: 152px;
+        height: 196px;
+        border-radius: Theme.radius-md;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: -4px;
+        drop-shadow-color: Theme.menu-shadow;
+
+        VerticalLayout {
+            padding: 6px;
+            spacing: 2px;
+
+            MenuItem { label: "自动识别"; checked: root.encoding-index == 0; clicked => { root.show-encoding-menu = false; root.encoding-changed(0); } }
+            MenuItem { label: "UTF-8"; checked: root.encoding-index == 1; clicked => { root.show-encoding-menu = false; root.encoding-changed(1); } }
+            MenuItem { label: "GB18030 / GBK"; checked: root.encoding-index == 2; clicked => { root.show-encoding-menu = false; root.encoding-changed(2); } }
+            MenuItem { label: "Big5"; checked: root.encoding-index == 3; clicked => { root.show-encoding-menu = false; root.encoding-changed(3); } }
+            MenuItem { label: "Shift-JIS"; checked: root.encoding-index == 4; clicked => { root.show-encoding-menu = false; root.encoding-changed(4); } }
+            MenuItem { label: "EUC-KR"; checked: root.encoding-index == 5; clicked => { root.show-encoding-menu = false; root.encoding-changed(5); } }
+        }
+    }
+
+    // --- Modal Overlays ---
+    if show-password-dialog : PasswordDialog {
+        width: parent.width;
+        height: parent.height;
+        archive-name: root.archive-name;
+        stage-label: root.pw-stage-label;
+        error-message: root.pw-error-message;
+        password-value <=> root.pw-input;
+        remember <=> root.pw-remember;
+        submit(pw, rem) => { root.password-submitted(pw, rem); }
+        cancel => { root.password-cancelled(); }
+    }
+
+    if show-progress-dialog : ProgressDialog {
+        width: parent.width;
+        height: parent.height;
+        title: root.progress-title;
+        current-entry: root.progress-entry;
+        progress: root.progress-value;
+        bytes-label: root.progress-bytes;
+        cancelling: root.progress-cancelling;
+        cancel => { root.progress-cancel-clicked(); }
+    }
+
+    if show-conflict-dialog : ConflictDialog {
+        width: parent.width;
+        height: parent.height;
+        file-path: root.conflict-path;
+        existing-size: root.conflict-existing-size;
+        existing-mtime: root.conflict-existing-mtime;
+        incoming-size: root.conflict-incoming-size;
+        incoming-mtime: root.conflict-incoming-mtime;
+        apply-to-all <=> root.conflict-apply-all;
+        decide(action, all) => { root.conflict-decided(action, all); }
+    }
+
+    if show-danger-dialog : DangerDialog {
+        width: parent.width;
+        height: parent.height;
+        entry-path: root.danger-entry-path;
+        warning-text: root.danger-warning-text;
+        confirm => { root.danger-confirmed(); }
+        cancel => { root.danger-cancelled(); }
+    }
+
+    if show-compress-dialog : CompressDialog {
+        width: parent.width;
+        height: parent.height;
+        preset-labels: root.cmp-preset-labels;
+        preset-index <=> root.cmp-preset-index;
+        source-summary: root.cmp-source-summary;
+        filter-summary: root.cmp-filter-summary;
+        output-path <=> root.cmp-output-path;
+        password-value <=> root.cmp-password;
+        volume-index <=> root.cmp-volume-index;
+        format-index <=> root.cmp-format-index;
+        level-index <=> root.cmp-level-index;
+        encrypt-headers <=> root.cmp-encrypt-headers;
+        zip-enc-index <=> root.cmp-zip-enc-index;
+        exclude-junk <=> root.cmp-exclude-junk;
+        exclude-dev <=> root.cmp-exclude-dev;
+        custom-excludes <=> root.cmp-custom-excludes;
+        custom-preset-name <=> root.cmp-custom-preset-name;
+        add-files-clicked => { root.cmp-add-files(); }
+        add-folder-clicked => { root.cmp-add-folder(); }
+        clear-sources-clicked => { root.cmp-clear-sources(); }
+        browse-output-clicked => { root.cmp-browse-output(); }
+        preset-changed(i) => { root.cmp-preset-changed(i); }
+        format-changed(i) => { root.cmp-format-changed(i); }
+        filter-changed => { root.cmp-filter-changed(); }
+        save-preset-clicked(name) => { root.cmp-save-preset(name); }
+        submit => { root.cmp-submit(); }
+        cancel => { root.cmp-cancel(); }
+    }
+
+    if show-cleanup-dialog : CleanupDialog {
+        width: parent.width;
+        height: parent.height;
+        reason-text: root.cleanup-reason;
+        item-count: root.cleanup-item-count;
+        cleanup-now => { root.cleanup-decided(true); }
+        keep-files => { root.cleanup-decided(false); }
+    }
+
+    if show-pwbook-dialog : PasswordBookDialog {
+        width: parent.width;
+        height: parent.height;
+        labels: root.pwbook-labels;
+        delete-entry(lbl) => { root.pwbook-delete(lbl); }
+        clear-all => { root.pwbook-clear(); }
+        close => { root.pwbook-close(); }
+    }
+
+    // Subtle 1px outer frame border for frameless window when not maximized.
+    if !root.win-maximized : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+        border-width: 1px;
+        border-color: Theme.border;
+    }
+}
