@@ -11,6 +11,22 @@ use zipp_core::{
 const DEFAULT_DLL: &str = r"C:\Program Files\NVIDIA Corporation\NVIDIA App\7z.dll";
 const DEFAULT_EXE: &str = r"C:\Program Files\NVIDIA Corporation\NVIDIA App\7z.exe";
 
+fn find_7z_exe() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("ZIPP_7Z_EXE") {
+        let pb = PathBuf::from(p);
+        if pb.is_file() {
+            return Some(pb);
+        }
+    }
+    for candidate in [DEFAULT_EXE, r"C:\Program Files\7-Zip\7z.exe"] {
+        let pb = PathBuf::from(candidate);
+        if pb.is_file() {
+            return Some(pb);
+        }
+    }
+    None
+}
+
 fn engine() -> Option<SevenZipEngine> {
     let path = std::env::var("ZIPP_7Z_DLL")
         .map(PathBuf::from)
@@ -69,9 +85,10 @@ fn compress_zip_aes256_and_zipcrypto_and_filters() {
     assert_eq!(report.files_added, 2);
     assert!(zip_aes.is_file());
 
-    // Inspect with real 7z.exe 26.01
-    if Path::new(DEFAULT_EXE).is_file() {
-        let out = Command::new(DEFAULT_EXE)
+    // Inspect with real 7z.exe
+    let sevenz_exe = find_7z_exe();
+    if let Some(ref exe) = sevenz_exe {
+        let out = Command::new(exe)
             .args(["l", "-slt", "-sccUTF-8", "-paes-pw", &zip_aes.to_string_lossy()])
             .output()
             .expect("run 7z.exe");
@@ -89,8 +106,8 @@ fn compress_zip_aes256_and_zipcrypto_and_filters() {
     opts.output_path = zip_zc.clone();
     opts.zip_encryption = ZipEncryption::ZipCrypto;
     eng.compress(&opts, None).expect("compress zip zipcrypto");
-    if Path::new(DEFAULT_EXE).is_file() {
-        let out = Command::new(DEFAULT_EXE)
+    if let Some(ref exe) = sevenz_exe {
+        let out = Command::new(exe)
             .args(["l", "-slt", "-paes-pw", &zip_zc.to_string_lossy()])
             .output()
             .expect("run 7z.exe");
@@ -142,9 +159,9 @@ fn compress_zip_aes256_and_zipcrypto_and_filters() {
     let vol_report = eng.compress(&vol_opts, None).expect("compress split 7z");
     println!("split_volumes={:?}", vol_report.output_files);
     assert!(vol_report.output_files.len() >= 3, "expected >=3 volumes");
-    if Path::new(DEFAULT_EXE).is_file() {
+    if let Some(ref exe) = sevenz_exe {
         let first_vol = &vol_report.output_files[0];
-        let out = Command::new(DEFAULT_EXE)
+        let out = Command::new(exe)
             .args(["t", &first_vol.to_string_lossy()])
             .output()
             .expect("run 7z.exe test on split volume");

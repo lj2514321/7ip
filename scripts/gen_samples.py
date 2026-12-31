@@ -12,7 +12,25 @@ OUT.mkdir(exist_ok=True)
 SRC = OUT / "src"
 SRC.mkdir(exist_ok=True)
 
-SEVENZ = r"C:\Program Files\NVIDIA Corporation\NVIDIA App\7z.exe"
+import shutil
+
+def find_7z_exe() -> str:
+    env_exe = os.environ.get("ZIPP_7Z_EXE")
+    if env_exe and Path(env_exe).is_file():
+        return env_exe
+    for candidate in (
+        r"C:\Program Files\NVIDIA Corporation\NVIDIA App\7z.exe",
+        r"C:\Program Files\7-Zip\7z.exe",
+    ):
+        if Path(candidate).is_file():
+            return candidate
+    found = shutil.which("7z") or shutil.which("7z.exe")
+    if found:
+        return found
+    raise FileNotFoundError("7z.exe not found (set ZIPP_7Z_EXE)")
+
+
+SEVENZ = find_7z_exe()
 
 
 def write_raw_zip(path: Path, entries: list[tuple[bytes, int, bytes, bytes]]) -> None:

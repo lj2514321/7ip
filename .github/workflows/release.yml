@@ -1,0 +1,119 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0); leave empty to use package version"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-release:
+    name: Build Windows x64 Portable Release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup official 7-Zip (7z.dll & 7z.exe)
+        run: |
+          $dll = "C:\Program Files\7-Zip\7z.dll"
+          $exe = "C:\Program Files\7-Zip\7z.exe"
+          if (-not ((Test-Path $dll) -and (Test-Path $exe))) {
+            choco install 7zip -y --no-progress
+          }
+          if (-not ((Test-Path $dll) -and (Test-Path $exe))) {
+            throw "Official 7-Zip not found at C:\Program Files\7-Zip"
+          }
+          & $exe | Select-Object -First 3
+          "ZIPP_7Z_DLL=$dll" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "ZIPP_7Z_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Resolve release tag
+        id: meta
+        run: |
+          if ("${{ github.event_name }}" -eq "push" -and "${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+          } elseif ("${{ inputs.tag }}" -ne "") {
+            $tag = "${{ inputs.tag }}"
+          } else {
+            $cargo = Get-Content Cargo.toml -Raw
+            if ($cargo -match 'version\s*=\s*"([^"]+)"') {
+              $tag = "v$($Matches[1])"
+            } else {
+              throw "Could not determine version from Cargo.toml"
+            }
+          }
+          $archive = "zipp-$tag-windows-x64.zip"
+          Write-Host "Release tag: $tag | Archive: $archive"
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "archive=$archive" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Generate real test samples & run workspace tests
+        run: |
+          python scripts/gen_samples.py
+          cargo test --workspace
+
+      - name: Build release and assemble dist/
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\scripts\build_dist.ps1 -SevenZipDll "$env:ZIPP_7Z_DLL"
+
+      - name: Smoke test dist/zipp-cli.exe and package ZIP
+        run: |
+          $required = @(
+            "dist\zipp-app.exe",
+            "dist\zipp-cli.exe",
+            "dist\zipp_shell_ext.dll",
+            "dist\lib\7z.dll",
+            "dist\AppxManifest.xml",
+            "dist\THIRD_PARTY_NOTICES.md"
+          )
+          foreach ($f in $required) {
+            if (-not (Test-Path $f)) { throw "Missing required release file: $f" }
+          }
+          $fmtOut = .\dist\zipp-cli.exe formats
+          if ($LASTEXITCODE -ne 0) { throw "zipp-cli.exe formats failed with exit $LASTEXITCODE" }
+          $fmtOut | Select-Object -First 10
+
+          $outDir = Join-Path $PWD "release-out"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $zipPath = Join-Path $outDir "${{ steps.meta.outputs.archive }}"
+          Compress-Archive -Path "dist\*" -DestinationPath $zipPath -CompressionLevel Optimal -Force
+
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ${{ steps.meta.outputs.archive }}" | Set-Content -Path "$zipPath.sha256" -Encoding ascii
+          Write-Host "Packaged: $zipPath ($((Get-Item $zipPath).Length) bytes)"
+          Write-Host "SHA256:   $hash"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zipp-${{ steps.meta.outputs.tag }}-windows-x64
+          path: release-out/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "zipp ${{ steps.meta.outputs.tag }}"
+          generate_release_notes: true
+          make_latest: true
+          files: release-out/*
